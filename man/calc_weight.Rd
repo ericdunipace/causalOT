@@ -44,7 +44,7 @@ This is the.main method of the package. This method relies on various solvers de
 
 \subsection{Energy Balancing Weights (EnergyBW)}{
 
-This is equivalent to COT with an infinite penalty parameter, \code{options(lambda = Inf)}. Uses the same solver and options as COT, \link[=cotOptions]{cotOptions()}.
+The energy balancing weights of Huling and Mak (2024). This is equivalent to COT with an infinite penalty parameter, \code{options(lambda = Inf)}, and the Euclidean distance \eqn{\|x_i - x_j\|_2} as the cost. Unless a \code{cost.function} is supplied, the Euclidean distance is used regardless of \code{p}. Uses the same solver and options as COT, \link[=cotOptions]{cotOptions()}.
 }
 
 \subsection{Nearest Neighbor Matching with replacement (NNM)}{

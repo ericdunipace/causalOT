@@ -568,3 +568,45 @@ testthat::test_that("OT infinite penalty distances online", {
   loss <- causalOT:::inf_sinkhorn_dist(ot2)
   testthat::expect_silent(loss$backward())
 })
+
+testthat::test_that("EnergyBW cost gives the Euclidean energy distance", {
+  causalOT:::torch_check()
+  
+  set.seed(1231)
+  n <- 15
+  m <- 13
+  d <- 3
+  x <- matrix(stats::rnorm(n*d), n, d)
+  y <- matrix(stats::rnorm(m*d), m, d)
+  a <- stats::runif(n)
+  a <- a/sum(a)
+  b <- rep(1/m, m)
+  
+  D <- as.matrix(stats::dist(rbind(x, y)))
+  D_xy <- D[1:n, (n+1):(n+m)]
+  D_xx <- D[1:n, 1:n]
+  D_yy <- D[(n+1):(n+m), (n+1):(n+m)]
+  # Szekely energy distance is twice this
+  expected <- sum(a * (D_xy %*% b)) - 0.5 * sum(a * (D_xx %*% a)) -
+    0.5 * sum(b * (D_yy %*% b))
+  
+  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+                           cost = causalOT:::euclidean_cost, debias = TRUE,
+                           tensorized = "tensorized", diameter = NULL)
+  testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot1)), expected,
+                         tolerance = 1e-6)
+  
+  ot2 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+                           cost = causalOT:::euclidean_cost, debias = TRUE,
+                           tensorized = "online", diameter = NULL)
+  testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot2)), expected,
+                         tolerance = 1e-6)
+  
+  # the default squared Euclidean cost only matches means
+  ot3 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+                           cost = NULL, p = 2, debias = TRUE,
+                           tensorized = "tensorized", diameter = NULL)
+  mean_diff <- colSums(a * x) - colMeans(y)
+  testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot3)),
+                         0.5 * sum(mean_diff^2), tolerance = 1e-6)
+})

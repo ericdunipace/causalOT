@@ -5,6 +5,7 @@ output:
   rmarkdown::html_vignette:
     toc: true
     toc_depth: 2
+bibliography: references.bib
 vignette: >
   %\VignetteIndexEntry{Object Oriented COT Objects}
   %\VignetteEngine{knitr::rmarkdown}
@@ -163,9 +164,9 @@ w^\star &= \operatorname{argmin}_w OT_\lambda(m_{\text{source}}(w),m_{\text{targ
 & \text{s.t. } \frac{\mathbb{E}_w(B(x_{\text{source}})) -  \mathbb{E}(B(x_{\text{target}})) }{\sigma} \leq \delta.
 \end{align*}
 \]
-$OT_\lambda$ is an optimal transport distance specified by the Sinkhorn distance:
+$OT_\lambda$ is an optimal transport distance specified by the Sinkhorn distance [@cuturi2013sinkhorn]:
 \[S_\lambda(a, b) = \min_P \langle C, P \rangle + \lambda \langle P, log(P) \rangle - \lambda, s.t. P \mathbb{1} = a, P^\top \mathbb{1} = b,\] for some cost matrix $C_{i,j} = c(x_i, x_j$,
-or the Sinkhorn divergence:
+or the Sinkhorn divergence [@genevay2018learning; @feydy2019interpolating]:
 \[ S_\lambda(a,b) - 0.5 S_\lambda(a,a) - 0.5 S_\lambda(b,b). \]
 The linear constraint on the problem bounds the balance functions within some distance $\delta$ of their original standard deviation, $\sigma$.
 
@@ -737,3 +738,4 @@ final = ot_distance(m_1$x, m_2$x,
 ## More general OT problems
 We have demonstrated a variety of examples here. Hopefully we have made it clear that you can also do regular optimal transport barycenters even in the case where causal inference isn't the goal. You can even use the `OTProblem` to solve optimal transport problems when there are no weights or data to adapt.
 
+## References
