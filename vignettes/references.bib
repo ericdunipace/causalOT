@@ -1,0 +1,186 @@
+% References for the causalOT vignettes (usage.Rmd.orig, oopCOT.Rmd.orig)
+
+% ---- The package / methods paper ------------------------------------------
+
+@misc{dunipace2021optimal,
+  title         = {Optimal transport weights for causal inference},
+  author        = {Dunipace, Eric},
+  year          = {2021},
+  eprint        = {2109.01991},
+  archivePrefix = {arXiv},
+  primaryClass  = {stat.ME},
+  doi           = {10.48550/arXiv.2109.01991},
+  url           = {https://arxiv.org/abs/2109.01991}
+}
+
+% ---- Simulation design used in the vignette (Hainmueller$new) --------------
+
+@article{hainmueller2012entropy,
+  title   = {Entropy Balancing for Causal Effects: A Multivariate Reweighting
+             Method to Produce Balanced Samples in Observational Studies},
+  author  = {Hainmueller, Jens},
+  journal = {Political Analysis},
+  volume  = {20},
+  number  = {1},
+  pages   = {25--46},
+  year    = {2012},
+  doi     = {10.1093/pan/mpr025}
+}
+
+% ---- Variance estimation -----------------------------------------------------
+
+@article{hahn1998role,
+  title   = {On the Role of the Propensity Score in Efficient Semiparametric
+             Estimation of Average Treatment Effects},
+  author  = {Hahn, Jinyong},
+  journal = {Econometrica},
+  volume  = {66},
+  number  = {2},
+  pages   = {315--331},
+  year    = {1998},
+  doi     = {10.2307/2998560}
+}
+
+% ---- Diagnostics -------------------------------------------------------------
+
+@book{kish1965survey,
+  title     = {Survey Sampling},
+  author    = {Kish, Leslie},
+  publisher = {John Wiley \& Sons},
+  address   = {New York},
+  year      = {1965}
+}
+
+@article{vehtari2024pareto,
+  title   = {Pareto Smoothed Importance Sampling},
+  author  = {Vehtari, Aki and Simpson, Daniel and Gelman, Andrew and
+             Yao, Yuling and Gabry, Jonah},
+  journal = {Journal of Machine Learning Research},
+  volume  = {25},
+  number  = {72},
+  pages   = {1--58},
+  year    = {2024},
+  url     = {https://jmlr.org/papers/v25/19-556.html}
+}
+
+@manual{loo,
+  title  = {loo: Efficient Leave-One-Out Cross-Validation and {WAIC} for
+            {B}ayesian Models},
+  author = {Vehtari, Aki and Gabry, Jonah and Magnusson, M{\aa}ns and
+            Yao, Yuling and B{\"u}rkner, Paul-Christian and Paananen, Topi and
+            Gelman, Andrew},
+  note   = {R package version 2.10.1},
+  year   = {2026},
+  url    = {https://CRAN.R-project.org/package=loo}
+}
+
+@article{stuart2010matching,
+  title   = {Matching Methods for Causal Inference: A Review and a Look Forward},
+  author  = {Stuart, Elizabeth A.},
+  journal = {Statistical Science},
+  volume  = {25},
+  number  = {1},
+  pages   = {1--21},
+  year    = {2010},
+  doi     = {10.1214/09-STS313}
+}
+
+% ---- Sinkhorn divergences ----------------------------------------------------
+
+@inproceedings{cuturi2013sinkhorn,
+  title     = {Sinkhorn Distances: Lightspeed Computation of Optimal Transport},
+  author    = {Cuturi, Marco},
+  booktitle = {Advances in Neural Information Processing Systems},
+  volume    = {26},
+  pages     = {2292--2300},
+  year      = {2013}
+}
+
+@inproceedings{genevay2018learning,
+  title     = {Learning Generative Models with {S}inkhorn Divergences},
+  author    = {Genevay, Aude and Peyr{\'e}, Gabriel and Cuturi, Marco},
+  booktitle = {Proceedings of the Twenty-First International Conference on
+               Artificial Intelligence and Statistics},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {84},
+  pages     = {1608--1617},
+  year      = {2018},
+  url       = {https://proceedings.mlr.press/v84/genevay18a.html}
+}
+
+% Proves the Sinkhorn divergence metrizes convergence in law
+@inproceedings{feydy2019interpolating,
+  title     = {Interpolating between Optimal Transport and {MMD} using
+               {S}inkhorn Divergences},
+  author    = {Feydy, Jean and S{\'e}journ{\'e}, Thibault and Vialard,
+               Fran{\c{c}}ois-Xavier and Amari, Shun-ichi and Trouv{\'e}, Alain
+               and Peyr{\'e}, Gabriel},
+  booktitle = {Proceedings of the Twenty-Second International Conference on
+               Artificial Intelligence and Statistics},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {89},
+  pages     = {2681--2690},
+  year      = {2019},
+  url       = {https://proceedings.mlr.press/v89/feydy19a.html}
+}
+
+% ---- Other weighting methods in calc_weight -----------------------------------
+
+@article{rosenbaum1983central,
+  title   = {The Central Role of the Propensity Score in Observational Studies
+             for Causal Effects},
+  author  = {Rosenbaum, Paul R. and Rubin, Donald B.},
+  journal = {Biometrika},
+  volume  = {70},
+  number  = {1},
+  pages   = {41--55},
+  year    = {1983},
+  doi     = {10.1093/biomet/70.1.41}
+}
+
+@article{imai2014covariate,
+  title   = {Covariate Balancing Propensity Score},
+  author  = {Imai, Kosuke and Ratkovic, Marc},
+  journal = {Journal of the Royal Statistical Society: Series B (Statistical
+             Methodology)},
+  volume  = {76},
+  number  = {1},
+  pages   = {243--263},
+  year    = {2014},
+  doi     = {10.1111/rssb.12027}
+}
+
+@article{zubizarreta2015stable,
+  title   = {Stable Weights that Balance Covariates for Estimation With
+             Incomplete Outcome Data},
+  author  = {Zubizarreta, Jos{\'e} R.},
+  journal = {Journal of the American Statistical Association},
+  volume  = {110},
+  number  = {511},
+  pages   = {910--922},
+  year    = {2015},
+  doi     = {10.1080/01621459.2015.1023805}
+}
+
+@article{abadie2010synthetic,
+  title   = {Synthetic Control Methods for Comparative Case Studies: Estimating
+             the Effect of {C}alifornia's Tobacco Control Program},
+  author  = {Abadie, Alberto and Diamond, Alexis and Hainmueller, Jens},
+  journal = {Journal of the American Statistical Association},
+  volume  = {105},
+  number  = {490},
+  pages   = {493--505},
+  year    = {2010},
+  doi     = {10.1198/jasa.2009.ap08746}
+}
+
+@article{huling2024energy,
+  title   = {Energy Balancing of Covariate Distributions},
+  author  = {Huling, Jared D. and Mak, Simon},
+  journal = {Journal of Causal Inference},
+  volume  = {12},
+  number  = {1},
+  pages   = {20220029},
+  year    = {2024},
+  doi     = {10.1515/jci-2022-0029}
+}

@@ -13,6 +13,18 @@ cost <- function(x, y, p = 2, tensorized = TRUE, cost_function = NULL) {
   }
   return(costObj)
 }
+
+# Euclidean distance cost, ||x - y||_2, used by EnergyBW. Ignores `p`.
+euclidean_cost <- function(x1, x2, p) {
+  if (!inherits(x1, "torch_tensor")) {
+    x1 <- torch::torch_tensor(x1, dtype = torch::torch_double())
+  }
+  if (!inherits(x2, "torch_tensor")) {
+    x2 <- torch::torch_tensor(x2, dtype = torch::torch_double())
+  }
+  torch::torch_cdist(x1 = x1, x2 = x2, p = 2)$contiguous()
+}
+
 costParent <- R6::R6Class(
   "cost",
   public = list(

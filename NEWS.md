@@ -1,3 +1,9 @@
+# causalOT 1.1.1
+
+## Minor improvements and fixes
+* Had wrong citation for Energy Balancing Weights in the vignettes. Apologies to Jared Huling for the error!
+* Set default cost for EnergyBW (Energy Balancing Weights) to Euclidean cost, rather than squared euclidean.
+
 # causalOT 1.1
 
 ## Breaking changes

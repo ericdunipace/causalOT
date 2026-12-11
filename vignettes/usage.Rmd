@@ -2,6 +2,7 @@
 title: "Using causalOT"
 author: Eric Dunipace
 output: rmarkdown::html_vignette
+bibliography: references.bib
 vignette: >
   %\VignetteIndexEntry{Using causalOT}
   %\VignetteEngine{knitr::rmarkdown}
@@ -13,12 +14,12 @@ vignette: >
 
 
 ## Introduction
-`causalOT` was developed to reproduce the methods in [*Optimal transport methods for causal inference*](https://arxiv.org/abs/2109.01991). The functions in the package are built to construct weights to make distributions more same and estimate causal effects. We recommend using the Causal Optimal Transport methods since they are semi- to non-parametric. This document will describe some simple usages of the functions in the package and should be enough to get users started.
+`causalOT` was developed to reproduce the methods in *Optimal transport weights for causal inference* [@dunipace2021optimal]. The functions in the package are built to construct weights to make distributions more same and estimate causal effects. We recommend using the Causal Optimal Transport methods since they are semi- to non-parametric. This document will describe some simple usages of the functions in the package and should be enough to get users started.
 
 ## Setting up the data
 The main functions of the package, `calc_weight` and `estimate_effect`, take arguments `x`, a numeric `matrix` of covariates; `z`, a treatment indicator in `c(0,1)`; and `y`, a numeric vector with the outcome data.
 
-If easy to do, we can supply the necessary data directly.
+If easy to do, we can supply the necessary data directly. Here we simulate data from the design of @hainmueller2012entropy.
 
 ```r
 # packages
@@ -163,7 +164,7 @@ tau_hat_wols <- estimate_effect(causalWeights = weights,
 This fits a single weighted OLS model on the entire data.
 
 #### Barycentric projections
-An outcome model that is particular to this package is the function `barycentric_projection` that estimates, as the name implies, barycentric projections of the outcome data. To use this function, there are a couple of steps. Unlike the case for linear models with `lm`, we need to think carefully about what sample the data arise from.
+An outcome model that is particular to this package is the function `barycentric_projection` that estimates, as the name implies, barycentric projections of the outcome data [@dunipace2021optimal]. To use this function, there are a couple of steps. Unlike the case for linear models with `lm`, we need to think carefully about what sample the data arise from.
 
 To use this function outside of the main causalOT functions, we would do
 
@@ -226,7 +227,7 @@ tau_hat_bp <- estimate_effect(causalWeights = weights,
 print(tau_hat_bp@estimate)
 #> [1] -0.02549428
 ```
-This method currently doesn't have a variance estimator accounting for the weight uncertainty but we can use the asymptotic variance estimator of Hahn (1998):
+This method currently doesn't have a variance estimator accounting for the weight uncertainty but we can use the asymptotic variance estimator of @hahn1998role:
 
 ```r
 vcov(tau_hat_bp)
@@ -258,7 +259,7 @@ Diagnostics are also an important part of deciding whether the weights perform w
 3. Distributional balance
 
 #### 1. Effective sample size
-Typically, estimated samples sizes with weights are calculated as $\sum_i 1/w_i^2$ and gives us a measure of how much information is in the sample. The lower the effective sample size (ESS), the higher the variance, and the lower the sample size, the more weight a few individuals have. Of course, we can calculate this in `causalOT`!
+Typically, effective sample sizes with weights are calculated as $\left(\sum_i w_i\right)^2 / \sum_i w_i^2$, which reduces to $1/\sum_i w_i^2$ for weights that sum to one [@kish1965survey]. This gives us a measure of how much information is in the sample. The lower the effective sample size (ESS), the higher the variance, and the lower the sample size, the more weight a few individuals have. Of course, we can calculate this in `causalOT`!
 
 ```r
 ESS(weights)
@@ -266,7 +267,7 @@ ESS(weights)
 #> 116.66625  84.32589
 ```
 
-Of course, this measure has problems because it can fail to diagnose problems with variable weights. In response, [Vehtari et al.](https://arxiv.org/abs/1507.02646) use Pareto smoothed importance sampling. We offer some shell code to adapt the class `causalWeights` to the `loo` package:
+Of course, this measure has problems because it can fail to diagnose problems with variable weights. In response, @vehtari2024pareto use Pareto smoothed importance sampling. We offer some shell code to adapt the class `causalWeights` to the `loo` package [@loo]:
 
 ```r
 raw_psis <- PSIS(weights)
@@ -295,7 +296,7 @@ PSIS_diag(raw_psis)
 We can see that all of the $k$ values are below the recommended 0.5, indicating finite variance and that the central limit theorem holds. Note the estimated sample sizes are a bit lower than the `ESS` method above.
 
 #### 2. Mean balance
-Many authors consider the standardized absolute mean balance as a marker for important balance: see [Stuart (2010)](https://pmc.ncbi.nlm.nih.gov/articles/PMC2943670/). That is
+Many authors consider the standardized absolute mean balance as a marker for important balance: see @stuart2010matching. That is
 $$ \frac{|\overline{X}_c - \overline{X}_t| }{\sigma_{\text{pool}}},$$ where
 $\overline{X}_c$ is the mean in the controls, $\overline{X}_t$ is the mean in the treated, and $\sigma_{\text{pool}}$ is the pooled standard deviation.
 We offer such checks in `causalOT` as well.
@@ -317,7 +318,7 @@ mean_balance(x = hainmueller, weights = weights)
 Pretty good! However, mean balance doesn't ensure distributional balance.
 
 #### 3. Distributional balance
-Ultimately, distributional balance is what we care about in causal inference. Fortunately, we can also measure that too. We consider the 2-Sinkhorn divergence of [Genevay et al.](http://proceedings.mlr.press/v84/genevay18a/genevay18a.pdf) since it metrizes the convergence in distribution.
+Ultimately, distributional balance is what we care about in causal inference. Fortunately, we can also measure that too. We consider the 2-Sinkhorn divergence of @genevay2018learning since it metrizes the convergence in distribution [@feydy2019interpolating].
 
 Before weighting, distributional balance looks poor:
 
@@ -398,7 +399,7 @@ plot(summarized_cw)
 ![plot of chunk cw-sum](usage-cw-sum-1.png)![plot of chunk cw-sum](usage-cw-sum-2.png)![plot of chunk cw-sum](usage-cw-sum-3.png)![plot of chunk cw-sum](usage-cw-sum-4.png)
 
 ## Other methods
-The calc weight function can also handle other methods. We have implemented methods for logistic or probit regression, the covariate balancing propensity score (CBPS), stable balancing weights (SBW), entropy balancing weights (EntropyBW), and the synthetic control method (SCM).
+The calc weight function can also handle other methods. We have implemented methods for logistic or probit regression propensity scores [@rosenbaum1983central], the covariate balancing propensity score [CBPS, @imai2014covariate], stable balancing weights [SBW, @zubizarreta2015stable], entropy balancing weights [EntropyBW, @hainmueller2012entropy], and the synthetic control method [SCM, @abadie2010synthetic].
 
 ```r
 calc_weight(x = hainmueller, method = "Logistic",
@@ -417,7 +418,7 @@ calc_weight(x = hainmueller, method = "EntropyBW")
 calc_weight(x = hainmueller, method = "SCM")
 ```
 
-The function also accepts methods "EnergyBW", for Energy Balancing Weights of Hainmueller and Mak (2020), and "NNM", for nearest neighbor matching with replacement, but these are special cases of COT with the penalty parameter $\lambda$ forced to be $\infty$ and $0$, respectively.
+The function also accepts methods "EnergyBW", for Energy Balancing Weights of @huling2024energy, and "NNM", for nearest neighbor matching with replacement, but these are special cases of COT with the penalty parameter $\lambda$ forced to be $\infty$ and $0$, respectively. For "EnergyBW", the cost is also set to the Euclidean distance $\|x_i - x_j\|_2$, as in the energy distance; with the default squared Euclidean cost, COT with $\lambda = \infty$ would only balance means.
 
 
 ## Further information
@@ -428,4 +429,4 @@ The argument `options` is a little vague. So we also have a function `cotOptions
 ## More complicated models via object-oriented functions
 The package also provides more flexible optimal transport weights and modeling via some object-oriented programming via the `R6` package. These functions don't have as many safeguards and everything is done by reference so that you have to be more careful about what you do. However, it also gives you more flexibility on the types of problems you can solve. To learn more, see the vignette on object-oriented solvers.
 
-
+## References
