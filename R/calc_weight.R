@@ -18,7 +18,7 @@
 #' This is the.main method of the package. This method relies on various solvers depending on the particular options chosen. Please see [cotOptions()][cotOptions] for more details.
 #' 
 #' ### Energy Balancing Weights (EnergyBW)
-#' This is equivalent to COT with an infinite penalty parameter, `options(lambda = Inf)`. Uses the same solver and options as COT, [cotOptions()][cotOptions].
+#' The energy balancing weights of Huling and Mak (2024). This is equivalent to COT with an infinite penalty parameter, `options(lambda = Inf)`, and the Euclidean distance \eqn{\|x_i - x_j\|_2} as the cost. Unless a `cost.function` is supplied, the Euclidean distance is used regardless of `p`. Uses the same solver and options as COT, [cotOptions()][cotOptions].
 #' 
 #' ### Nearest Neighbor Matching with replacement (NNM)
 #' This is equivalent to COT with a penalty parameter = 0, `options(lambda = 0)`. Uses the same solver and options as COT, [cotOptions()][cotOptions].

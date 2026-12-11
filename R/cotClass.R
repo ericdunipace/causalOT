@@ -923,6 +923,11 @@ balanceDistributions <- function(source, target, a, b, method, options) {
       "NNM" = 0,
       options$lambda
     ))
+    # energy balancing weights use the Euclidean energy distance
+    # (Huling and Mak, 2024) unless the user supplied a cost
+    if (method == "EnergyBW" && is.null(options$cost.function)) {
+      options["cost.function"] <- list(euclidean_cost)
+    }
 
     prob <- COT$new(
       source = source,
