@@ -467,6 +467,10 @@ cost_requires_grad <- function(C) {
 }
 
 sinkhorn_ratio <- TRUE
+sinkhorn_precision <- function(dtype) {
+  fi <- torch::torch_finfo(dtype)
+  list(T_abs = min(50, log(fi$max) / 8), s_tiny = fi$tiny^0.9)
+}
 
 # Length of Anderson memory
 sinkhorn_anderson_m_xy <- 10L
@@ -641,7 +645,25 @@ OT$set(
         torch::torch_zeros_like(a_log, dtype = self$dtype)
       }
       converged <- FALSE
-      if (self$tensorized) {
+      if (self$tensorized && sinkhorn_ratio) {
+        overflow <- sinkhorn_precision(self$dtype)
+        out <- sinkhorn_compiled()$sinkhorn_xx_kernel(
+          C_xx$data,
+          a_log,
+          a,
+          f_xx,
+          torch::torch_tensor(epsilons, dtype = torch::torch_double()),
+          torch::jit_scalar(eps),
+          torch::jit_scalar(tol),
+          torch::jit_scalar(sinkhorn_anderson_m_xx),
+          torch::jit_scalar(sinkhorn_ratio),
+          torch::jit_scalar(overflow$T_abs),
+          torch::jit_scalar(overflow$s_tiny)
+        )
+        f_xx <- out$f
+        iterations <- out$iterations$item()
+        converged <- as.logical(out$converged$item())
+      } else if (self$tensorized) {
         out <- sinkhorn_compiled()$sinkhorn_xx(
           C_xx$data,
           a_log,
@@ -737,7 +759,28 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
       g_yx <- torch::torch_zeros_like(b_log, dtype = self$dtype)
     }
     converged <- FALSE
-    if (self$tensorized) {
+    if (self$tensorized && sinkhorn_ratio) {
+      overflow <- sinkhorn_precision(self$dtype)
+      out <- sinkhorn_compiled()$sinkhorn_xy_kernel(
+        C_xy$data,
+        a_log,
+        b_log,
+        a,
+        b,
+        f_xy,
+        g_yx,
+        torch::torch_tensor(epsilons, dtype = torch::torch_double()),
+        torch::jit_scalar(eps),
+        torch::jit_scalar(tol),
+        torch::jit_scalar(sinkhorn_anderson_m_xy),
+        torch::jit_scalar(sinkhorn_ratio),
+        torch::jit_scalar(overflow$T_abs),
+        torch::jit_scalar(overflow$s_tiny)
+      )
+      f_xy <- out$f
+      g_yx <- out$g
+      converged <- as.logical(out$converged$item())
+    } else if (self$tensorized) {
       out <- sinkhorn_compiled()$sinkhorn_xy(
         C_xy$data,
         C_yx$data,

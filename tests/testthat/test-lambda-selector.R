@@ -278,6 +278,7 @@ testthat::test_that("bootstrap selector scores the candidate weights, not the fi
   for (lambda_boot in c(Inf, 1)) {
     priv$set_lambda(lambda_boot)
     set.seed(2)
+    torch::torch_manual_seed(2)
     boot <- priv$draw_boot_measure()
     testthat::expect_false(isTRUE(all.equal(
       priv$eval_lambda(uniform, boot),

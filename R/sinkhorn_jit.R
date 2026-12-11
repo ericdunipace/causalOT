@@ -295,6 +295,155 @@ def sinkhorn_xx(X: Tensor, a_log: Tensor, a: Tensor, f_xx: Tensor,
         f_xx = anderson_step(Tf, r, F_hist, R_hist, m)
     # return Tf because if code has taken an anderson accel step, then potential f_xx is not strictly correct
     return {'f': Tf, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
+        
+def kernel_sweep(Kt: Tensor, lu: Tensor, a: Tensor, b: Tensor, s_tiny: float):
+    # Kt = exp((f0 + g0 - C) / e);  f = f0 + e*lu,  g = g0 + e*lv
+    s = Kt.t().mv(a * lu.exp())     # today's r, without the exp(lv) factor
+    lv = -s.log()                    # g is the c-transform of f
+    t = Kt.mv(b * lv.exp())          # today's acc, without the exp(lu) factor
+    lu_new = -t.log()
+    c = b.dot(lv)                    # gauge: keep b.g = 0, as ratio_sweep does
+    ok = sums_ok(s, s_tiny) and sums_ok(t, s_tiny)
+    return lu_new + c, lv - c, ok
+
+def build_kernel(C: Tensor, f0: Tensor, g0: Tensor, e: float) -> Tensor:
+    return C.neg().add_(f0.view(-1, 1)).add_(g0.view(1, -1)).div_(e).exp_()
+        
+def sums_ok(s: Tensor, s_tiny: float) -> bool:
+    return float(s.min()) > s_tiny and float(s.max()) < 1.0 / s_tiny
+
+def log_sweep(C: Tensor, f0: Tensor, g0: Tensor, lu: Tensor, e: float, a_log: Tensor, b_log: Tensor, b: Tensor):
+    f = f0 + lu * e
+    g = softmin(e, C.t(), f, a_log)
+    g = g - b.dot(g)
+    return (softmin(e, C, g, b_log) - f0) / e, (g - g0) / e
+
+def sinkhorn_xy_kernel(C: Tensor, 
+                a_log: Tensor, b_log: Tensor, a: Tensor, b: Tensor,
+                f_xy: Tensor, g_yx: Tensor, 
+                eps_path: Tensor, eps: float, tol: float, m: int,
+                use_ratio: bool,
+                T_abs: float, s_tiny: float):
+    e_prev = -1.0
+    c0 = b.dot(g_yx)
+    f0 = f_xy + c0
+    g0 = g_yx - c0
+    lu = torch.zeros_like(f0)
+    lv = torch.zeros_like(g0)
+    lu_new = lu       
+    Kt = C            
+    iterations = 0
+    converged = False
+    # best = float('inf')
+    # stall = 0
+    F_hist: List[Tensor] = []
+    R_hist: List[Tensor] = []
+    viol_prev = -1.0
+    absorb = False
+    for k in range(eps_path.numel()):
+        e = float(eps_path[k])
+        if e != e_prev or absorb or float(lu.abs().max()) > T_abs or float(lv.abs().max()) > T_abs:
+            f0 = f0 + lu * e_prev        # fold in with the OLD e (on iteration 1, lu = 0, so e_prev = -1 is harmless)
+            g0 = g0 + lv * e_prev
+            Kt = build_kernel(C, f0, g0, e)
+            lu = torch.zeros_like(f0)
+            lv = torch.zeros_like(g0)
+            F_hist.clear()
+            R_hist.clear()
+            absorb = False
+            e_prev = e
+        if use_ratio:
+            lu_new, lv, ok = kernel_sweep(Kt, lu, a, b, s_tiny)
+            if not ok:
+                lu_new, lv = log_sweep(C, f0, g0, lu, e, a_log, b_log, b)
+                absorb = True
+        else:
+            lu_new, lv = log_sweep(C, f0, g0, lu, e, a_log, b_log, b) 
+        iterations += 1
+        r = lu_new - lu
+        viol = float(r.abs().max())
+
+        # stopping rules
+        if e == eps and viol < tol:
+            converged = True
+            break
+        if use_ratio and e == eps and viol < ratio_floor(f0 + lu * e, g0 + lv * e, e):
+            use_ratio = False
+        if e != eps or m == 0:
+            lu = lu_new
+            continue
+        if viol_prev >= 0.0 and viol > 2.0 * viol_prev:
+            F_hist.clear()
+            R_hist.clear()
+        viol_prev = viol
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m)
+    # return lu_new because if code has taken an anderson accel step, then potential is not strictly correct
+    return {'f': f0 + lu_new * e_prev, 'g': g0 + lv * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
+      
+def kernel_self_sweep(Kt: Tensor, lu: Tensor, a: Tensor, s_tiny: float) -> Tuple[Tensor, bool]:
+    # Kt = exp((f0_i + f0_j - C_ij) / e);  f = f0 + e*lu
+    s = Kt.t().mv(a * lu.exp())
+    return 0.5 * (lu - s.log()), sums_ok(s, s_tiny)
+
+def log_self_sweep(C: Tensor, f0: Tensor, lu: Tensor, e: float, a_log: Tensor) -> Tensor:
+    f = f0 + lu * e
+    return (0.5 * (f + softmin(e, C, f, a_log)) - f0) / e
+
+def sinkhorn_xx_kernel(C: Tensor, 
+            a_log: Tensor, a: Tensor,
+            f_xx: Tensor, 
+            eps_path: Tensor, eps: float, tol: float, m: int,
+            use_ratio: bool,
+            T_abs: float, s_tiny: float):
+    e_prev = -1.0
+    f0 = f_xx  
+    lu = torch.zeros_like(f0)
+    lu_new = lu
+    Kt = C            
+    iterations = 0
+    converged = False
+    F_hist: List[Tensor] = []
+    R_hist: List[Tensor] = []
+    viol_prev = -1.0
+    absorb = False
+    for k in range(eps_path.numel()):
+        e = float(eps_path[k])
+        if e != e_prev or absorb or float(lu.abs().max()) > T_abs:
+            f0 = f0 + lu * e_prev 
+            Kt = build_kernel(C, f0, f0, e)
+            lu = torch.zeros_like(f0)
+            F_hist.clear()
+            R_hist.clear()
+            absorb = False
+            e_prev = e
+        if use_ratio:
+            lu_new, ok = kernel_self_sweep(Kt, lu, a, s_tiny)
+            if not ok:
+                lu_new = log_self_sweep(C, f0, lu, e, a_log)
+                absorb = True
+        else:
+            lu_new = log_self_sweep(C, f0, lu, e, a_log)
+        iterations += 1
+        r = lu_new - lu
+        viol = float(r.abs().max())
+
+        # stopping rules
+        if e == eps and viol < tol:
+            converged = True
+            break
+        if use_ratio and e == eps and viol < ratio_floor(f0 + lu * e, f0 + lu * e, e):
+            use_ratio = False
+        if e != eps or m == 0:
+            lu = lu_new
+            continue
+        if viol_prev >= 0.0 and viol > 2.0 * viol_prev:
+            F_hist.clear()
+            R_hist.clear()
+        viol_prev = viol
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m)
+    # return lu_new because if code has taken an anderson accel step, then potential is not strictly correct
+    return {'f': f0 + lu_new * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
+     
 "
       )
     }
