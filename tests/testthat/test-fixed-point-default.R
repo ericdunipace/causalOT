@@ -25,7 +25,7 @@ testthat::test_that("default cap is quiet and returns valid fixed-point weights"
   set.seed(172)
   x <- matrix(rnorm(40), 20)
   y <- matrix(rnorm(40, .5), 20)
-  options <- causalOT::cotOptions(lambda = 1, polish = "none", tol = 0, ot_tol = 1e-14,
+  options <- causalOT::cotOptions(lambda = 1, polish = "none", tol = 0, ot_tol = 1e-16,
     dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::COT$new(x, y, options = options)
   testthat::expect_no_warning(fit$solve())

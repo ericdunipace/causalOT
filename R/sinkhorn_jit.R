@@ -32,12 +32,12 @@ def ridge(X: Tensor, y: Tensor, scale: float) -> Tensor:
     p = X.size(1)
 
     I = torch.eye(p, dtype=X.dtype, device=X.device)
-    A = X.t().matmul(X) + (ridge_scale(X) * scale) * I
+    A = X.t().matmul(X) + scale * I
     return torch.linalg_solve(A, X.t().mv(y))
 
 
 def anderson_step(Tf: Tensor, r: Tensor, F_hist: List[Tensor], R_hist: List[Tensor],
-                  m: int) -> Tensor:
+                  m: int, ridge_rel: float) -> Tensor:
     F_hist.append(Tf) # f potentials
     R_hist.append(r) # diff between iteration n and n+1
     if len(R_hist) > m + 1: # remove history 
@@ -51,7 +51,7 @@ def anderson_step(Tf: Tensor, r: Tensor, F_hist: List[Tensor], R_hist: List[Tens
     scale = float((dR * dR).sum(dim=0).max())
     if not (scale > 0.0):  # if residuals 0, return original tensor
         return Tf
-    gamma = ridge(dR, r, scale)
+    gamma = ridge(dR, r, ridge_rel * scale)
     return Tf - dF.matmul(gamma)
       
 def softmin_fixed_K(eps: float, K_xy: Tensor, y_potential: Tensor, b_log: Tensor):
@@ -226,7 +226,7 @@ def sinkhorn_xy(X: Tensor, Y: Tensor,
             F_hist.clear()
             R_hist.clear()
         viol_prev = viol
-        f_xy = anderson_step(Tf, r, F_hist, R_hist, m)
+        f_xy = anderson_step(Tf, r, F_hist, R_hist, m, ridge_scale(Tf))
     # return Tf because if code has taken an anderson accel step, then potential is not strictly correct
     return {'f': Tf, 'g': g_yx, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
       
@@ -292,7 +292,7 @@ def sinkhorn_xx(X: Tensor, a_log: Tensor, a: Tensor, f_xx: Tensor,
             F_hist.clear()
             R_hist.clear()
         viol_prev = viol
-        f_xx = anderson_step(Tf, r, F_hist, R_hist, m)
+        f_xx = anderson_step(Tf, r, F_hist, R_hist, m, ridge_scale(Tf))
     # return Tf because if code has taken an anderson accel step, then potential f_xx is not strictly correct
     return {'f': Tf, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
         
@@ -322,8 +322,7 @@ def sinkhorn_xy_kernel(C: Tensor,
                 a_log: Tensor, b_log: Tensor, a: Tensor, b: Tensor,
                 f_xy: Tensor, g_yx: Tensor, 
                 eps_path: Tensor, eps: float, tol: float, m: int,
-                use_ratio: bool,
-                T_abs: float, s_tiny: float):
+                T_abs: float, s_tiny: float, ridge_rel: float):
     e_prev = -1.0
     c0 = b.dot(g_yx)
     f0 = f_xy + c0
@@ -352,23 +351,18 @@ def sinkhorn_xy_kernel(C: Tensor,
             R_hist.clear()
             absorb = False
             e_prev = e
-        if use_ratio:
-            lu_new, lv, ok = kernel_sweep(Kt, lu, a, b, s_tiny)
-            if not ok:
-                lu_new, lv = log_sweep(C, f0, g0, lu, e, a_log, b_log, b)
-                absorb = True
-        else:
-            lu_new, lv = log_sweep(C, f0, g0, lu, e, a_log, b_log, b) 
+        lu_new, lv, ok = kernel_sweep(Kt, lu, a, b, s_tiny)
+        if not ok:
+            lu_new, lv = log_sweep(C, f0, g0, lu, e, a_log, b_log, b)
+            absorb = True
         iterations += 1
         r = lu_new - lu
         viol = float(r.abs().max())
 
-        # stopping rules
+        # stopping rule; tol is already max(tol, floor), see sinkhorn_precision() in OT.R
         if e == eps and viol < tol:
             converged = True
             break
-        if use_ratio and e == eps and viol < ratio_floor(f0 + lu * e, g0 + lv * e, e):
-            use_ratio = False
         if e != eps or m == 0:
             lu = lu_new
             continue
@@ -376,7 +370,7 @@ def sinkhorn_xy_kernel(C: Tensor,
             F_hist.clear()
             R_hist.clear()
         viol_prev = viol
-        lu = anderson_step(lu_new, r, F_hist, R_hist, m)
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m, ridge_rel)
     # return lu_new because if code has taken an anderson accel step, then potential is not strictly correct
     return {'f': f0 + lu_new * e_prev, 'g': g0 + lv * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
       
@@ -393,8 +387,7 @@ def sinkhorn_xx_kernel(C: Tensor,
             a_log: Tensor, a: Tensor,
             f_xx: Tensor, 
             eps_path: Tensor, eps: float, tol: float, m: int,
-            use_ratio: bool,
-            T_abs: float, s_tiny: float):
+            T_abs: float, s_tiny: float, ridge_rel: float):
     e_prev = -1.0
     f0 = f_xx  
     lu = torch.zeros_like(f0)
@@ -416,23 +409,18 @@ def sinkhorn_xx_kernel(C: Tensor,
             R_hist.clear()
             absorb = False
             e_prev = e
-        if use_ratio:
-            lu_new, ok = kernel_self_sweep(Kt, lu, a, s_tiny)
-            if not ok:
-                lu_new = log_self_sweep(C, f0, lu, e, a_log)
-                absorb = True
-        else:
+        lu_new, ok = kernel_self_sweep(Kt, lu, a, s_tiny)
+        if not ok:
             lu_new = log_self_sweep(C, f0, lu, e, a_log)
+            absorb = True
         iterations += 1
         r = lu_new - lu
         viol = float(r.abs().max())
 
-        # stopping rules
+        # stopping rule; tol is already max(tol, floor), see sinkhorn_precision() in OT.R
         if e == eps and viol < tol:
             converged = True
             break
-        if use_ratio and e == eps and viol < ratio_floor(f0 + lu * e, f0 + lu * e, e):
-            use_ratio = False
         if e != eps or m == 0:
             lu = lu_new
             continue
@@ -440,7 +428,7 @@ def sinkhorn_xx_kernel(C: Tensor,
             F_hist.clear()
             R_hist.clear()
         viol_prev = viol
-        lu = anderson_step(lu_new, r, F_hist, R_hist, m)
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m, ridge_rel)
     # return lu_new because if code has taken an anderson accel step, then potential is not strictly correct
     return {'f': f0 + lu_new * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
      

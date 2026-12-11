@@ -17,6 +17,7 @@ OT <- R6::R6Class(
     dtype = "torch_dtype",
     tensorized = "logical",
     sinkhorn_converged = "logical",
+    sinkhorn_floor_hit = "logical",
     initialize = function(
       x,
       y,
@@ -329,7 +330,9 @@ OT <- R6::R6Class(
       return(max(diam_cost$data)$item())
     },
     xy_converged = "logical",
-    xx_converged = list(x = NULL, y = NULL)
+    xx_converged = list(x = NULL, y = NULL),
+    xy_floor_hit = "logical",
+    xx_floor_hit = list(x = NULL, y = NULL)
   )
 )
 
@@ -467,9 +470,22 @@ cost_requires_grad <- function(C) {
 }
 
 sinkhorn_ratio <- TRUE
-sinkhorn_precision <- function(dtype) {
+
+# Rounding floor of the stabilized kernel sweeps, as a multiple of sqrt(n) * u.
+# The bench problem plateaus at about 1.1 * sqrt(n) * u (dev/sinkhorn_speedup_plan.md).
+sinkhorn_floor_factor <- 8
+
+# Thresholds for the stabilized kernels, all from the dtype; n is the largest margin size.
+# floor: a requested tol below it stops at the floor (converged, with sinkhorn_floor_hit).
+sinkhorn_precision <- function(dtype, n) {
   fi <- torch::torch_finfo(dtype)
-  list(T_abs = min(50, log(fi$max) / 8), s_tiny = fi$tiny^0.9)
+  u <- fi$eps / 2
+  list(
+    T_abs = min(50, log(fi$max) / 8),
+    s_tiny = fi$tiny^0.9,
+    floor = sinkhorn_floor_factor * sqrt(n) * u,
+    ridge = u^(5 / 8)
+  )
 }
 
 # Length of Anderson memory
@@ -502,6 +518,9 @@ OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
   self$sinkhorn_converged <- isTRUE(private$xy_converged) &&
     (!self$debias ||
       (isTRUE(private$xx_converged$x) && isTRUE(private$xx_converged$y)))
+  self$sinkhorn_floor_hit <- isTRUE(private$xy_floor_hit) ||
+    (self$debias &&
+      (isTRUE(private$xx_floor_hit$x) || isTRUE(private$xx_floor_hit$y)))
 
   return(invisible(self))
 })
@@ -645,8 +664,9 @@ OT$set(
         torch::torch_zeros_like(a_log, dtype = self$dtype)
       }
       converged <- FALSE
+      floor_hit <- FALSE
       if (self$tensorized && sinkhorn_ratio) {
-        overflow <- sinkhorn_precision(self$dtype)
+        overflow <- sinkhorn_precision(self$dtype, a_log$numel())
         out <- sinkhorn_compiled()$sinkhorn_xx_kernel(
           C_xx$data,
           a_log,
@@ -654,15 +674,16 @@ OT$set(
           f_xx,
           torch::torch_tensor(epsilons, dtype = torch::torch_double()),
           torch::jit_scalar(eps),
-          torch::jit_scalar(tol),
+          torch::jit_scalar(max(tol, overflow$floor)),
           torch::jit_scalar(sinkhorn_anderson_m_xx),
-          torch::jit_scalar(sinkhorn_ratio),
           torch::jit_scalar(overflow$T_abs),
-          torch::jit_scalar(overflow$s_tiny)
+          torch::jit_scalar(overflow$s_tiny),
+          torch::jit_scalar(overflow$ridge)
         )
         f_xx <- out$f
         iterations <- out$iterations$item()
         converged <- as.logical(out$converged$item())
+        floor_hit <- converged && tol < overflow$floor
       } else if (self$tensorized) {
         out <- sinkhorn_compiled()$sinkhorn_xx(
           C_xx$data,
@@ -715,6 +736,7 @@ OT$set(
         }
       }
       private$xx_converged[[which.margin]] <- converged
+      private$xx_floor_hit[[which.margin]] <- floor_hit
     })
     # if (iterations == niter) {
     #   warning("Max OT iterations hit")
@@ -759,8 +781,9 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
       g_yx <- torch::torch_zeros_like(b_log, dtype = self$dtype)
     }
     converged <- FALSE
+    floor_hit <- FALSE
     if (self$tensorized && sinkhorn_ratio) {
-      overflow <- sinkhorn_precision(self$dtype)
+      overflow <- sinkhorn_precision(self$dtype, max(a_log$numel(), b_log$numel()))
       out <- sinkhorn_compiled()$sinkhorn_xy_kernel(
         C_xy$data,
         a_log,
@@ -771,15 +794,16 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
         g_yx,
         torch::torch_tensor(epsilons, dtype = torch::torch_double()),
         torch::jit_scalar(eps),
-        torch::jit_scalar(tol),
+        torch::jit_scalar(max(tol, overflow$floor)),
         torch::jit_scalar(sinkhorn_anderson_m_xy),
-        torch::jit_scalar(sinkhorn_ratio),
         torch::jit_scalar(overflow$T_abs),
-        torch::jit_scalar(overflow$s_tiny)
+        torch::jit_scalar(overflow$s_tiny),
+        torch::jit_scalar(overflow$ridge)
       )
       f_xy <- out$f
       g_yx <- out$g
       converged <- as.logical(out$converged$item())
+      floor_hit <- converged && tol < overflow$floor
     } else if (self$tensorized) {
       out <- sinkhorn_compiled()$sinkhorn_xy(
         C_xy$data,
@@ -845,6 +869,7 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
       }
     }
     private$xy_converged <- converged
+    private$xy_floor_hit <- floor_hit
     gt <- g_yx$detach()$clone()
     ft <- f_xy$detach()$clone()
   })

@@ -40,7 +40,7 @@ cot_polish_eval <- function(twin, w, ctl = cot_polish_ctl) {
   # sinkhorn tolerances are relative to epsilon
   twin$sinkhorn_opt(
     niter = ctl$sinkhorn_niter,
-    tol = cot_polish_sinkhorn_tol(lambda, ctl) / lambda
+    tol = cot_polish_sinkhorn_tol(lambda, ctl, twin$dtype) / lambda
   )
   if (!isTRUE(twin$sinkhorn_converged)) {
     stop("Polish Sinkhorn did not converge")
@@ -54,8 +54,9 @@ cot_polish_eval <- function(twin, w, ctl = cot_polish_ctl) {
   )
 }
 
-cot_polish_sinkhorn_tol <- function(lambda, ctl) {
-  max(ctl$sinkhorn_tol, ctl$round_factor * .Machine$double.eps * lambda)
+# a tol below the Sinkhorn floor stops at the floor and still counts as converged
+cot_polish_sinkhorn_tol <- function(lambda, ctl, dtype) {
+  max(ctl$sinkhorn_tol, ctl$round_factor * torch::torch_finfo(dtype)$eps * lambda)
 }
 
 # Active-set solve
@@ -195,7 +196,7 @@ cot_newton_polish <- function(twin, ctl = cot_polish_ctl) {
 
   # Loss resolution
   floor <- ctl$round_factor * .Machine$double.eps * scale
-  atol <- floor + ctl$sinkhorn_factor * cot_polish_sinkhorn_tol(lambda, ctl)
+  atol <- floor + ctl$sinkhorn_factor * cot_polish_sinkhorn_tol(lambda, ctl, twin$dtype)
   fw_gap <- function(w, g) max(0, sum(w * g) - min(g))
   evaluate <- function(w) cot_polish_eval(twin, w, ctl)
 
