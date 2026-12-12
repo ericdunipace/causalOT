@@ -1566,11 +1566,15 @@ OTProblem_ <- R6::R6Class(
           )
         )
         if (missing(lambda) || is.null(lambda) || all(is.na(lambda))) {
-          lambda <- c(
-            #log(max_diam * 1e-6) to log(max_diam * 1e4), about
-            exp(seq(l_md - 13.82, l_md + 9.21, length.out = grid.length)),
-            Inf
-          )
+          #log(max_diam * 1e-6) to log(max_diam * 1e4), about
+          lambda <- exp(seq(l_md - 13.82, l_md + 9.21, length.out = grid.length))
+          # without balance functions lambda = 0 is nearest-neighbour matching,
+          # solved exactly. It replaces the smallest lambda, whose fit is NNM to
+          # rounding but the slowest of the grid and often fails to converge.
+          if (length(private$target_objects) == 0L && length(lambda) > 1L) {
+            lambda <- c(0, lambda[-1L])
+          }
+          lambda <- c(lambda, Inf)
         }
         lambda <- as.numeric(lambda)
         private$rbf_input_order <- order(lambda, decreasing = TRUE)
@@ -2177,7 +2181,8 @@ OTProblem_ <- R6::R6Class(
       #' \item `hyperparam.metrics` A list of the bootstrap evaluation for delta and lambda values
       #' \item `polish` Per-lambda and per-delta polish `status` and `iterations`.
       #' Eligible fixed-point fits report the same refinement or skip statuses
-      #' as eligible primal fits; `none` means polishing was disabled.
+      #' as eligible primal fits; `none` means polishing was disabled; `nnm`
+      #' marks `lambda = 0`, solved exactly by nearest-neighbour matching.
       #' \item `converged` whether the Frank–Wolfe gap is below atol + tol * D.
       #' \item `reason` Per-lambda and per-delta outcome message: `ok`, `niter`,
       #' `gap above tolerance`, `gap unavailable`, `polish error: <msg>`, or
@@ -3227,6 +3232,11 @@ OTProblem_ <- R6::R6Class(
       iterate_over_lambda = function(niter, tol) {
         for (l_index in seq_along(private$penalty_list$lambda)) {
           l <- private$penalty_list$lambda[[l_index]]
+          # lambda = 0 is nearest-neighbour matching: no Sinkhorn needed
+          if (private$nnm_lambda(l_index)) {
+            private$fit_nnm(l_index)
+            next
+          }
           # set penalty for OT problems
           private$set_lambda(l)
 
@@ -3254,6 +3264,86 @@ OTProblem_ <- R6::R6Class(
           private$reason_run[[l_index]] <- res$reason
           private$converged_run[[l_index]] <- res$converged
         }
+      },
+
+      # lambda = 0 on a single OT problem that adapts the source weights and
+      # has no balance functions: the exact optimum is nearest-neighbour matching
+      nnm_lambda = function(l_index) {
+        if (
+          private$penalty_input_list$lambda[[l_index]] != 0 ||
+            length(private$target_objects) != 0L ||
+            length(private$ot_objects) != 1L
+        ) {
+          return(FALSE)
+        }
+        sides <- private$problems[[ls(private$ot_objects)[[1L]]]]
+        private$measures[[sides[[1L]]]]$adapt == "weights" &&
+          private$measures[[sides[[2L]]]]$adapt == "none"
+      },
+
+      # store the NNM weights like a polished fit, so selection and
+      # restore_fit_state() treat lambda = 0 like any other lambda
+      fit_nnm = function(l_index) {
+        name <- ls(private$ot_objects)[[1L]]
+        ot <- private$ot_objects[[name]]
+        address <- private$problems[[name]][[1L]]
+        nn <- cot_nnm_fit(ot$C_xy, ot$b$detach(), ot$n, ot$tensorized)
+        w <- nn$weights$to(dtype = self$dtype, device = self$device)
+        key <- as.character(private$penalty_list$lambda[[l_index]])
+        names_delta <- paste(private$penalty_list$delta)
+        n_delta <- length(names_delta)
+        weights_delta <- vector("list", n_delta)
+        states_delta <- vector("list", n_delta)
+        names(weights_delta) <- names_delta
+        for (d_index in seq_len(n_delta)) {
+          dkey <- names_delta[[d_index]]
+          weights <- rlang::env()
+          class(weights) <- c("weightEnv", class(weights))
+          weights[[address]] <- w$clone()
+          weights_delta[[dkey]] <- weights
+          private$polish_info[[key]][[dkey]] <- list(
+            status = "nnm",
+            iterations = 0L
+          )
+          private$polish_gap[[key]][[dkey]] <- c(gap = 0, D = nn$loss)
+          private$polish_weights[[key]][[dkey]] <- as.numeric(
+            nn$weights$to(device = "cpu")
+          )
+          states_delta[[d_index]] <- list(
+            # empty potentials: restore_fit_state() then resets this OT problem
+            potentials = stats::setNames(list(list()), name),
+            params = NULL,
+            a_log = NULL,
+            polish = private$polish_info[[key]][[dkey]],
+            gap = private$polish_gap[[key]][[dkey]],
+            polished = private$polish_weights[[key]][[dkey]],
+            accepted = if (inherits(self, "cotDualEntropyFixedPointTrain")) {
+              w$clone()
+            } else {
+              NULL
+            },
+            pending = NULL
+          )
+        }
+        private$weights_list[[l_index]] <- weights_delta
+        private$state_run[[l_index]] <- states_delta
+        private$iterations_run[[l_index]] <- stats::setNames(
+          rep(0, n_delta),
+          names_delta
+        )
+        private$final_loss[[l_index]] <- stats::setNames(
+          rep(nn$loss, n_delta),
+          names_delta
+        )
+        private$reason_run[[l_index]] <- stats::setNames(
+          rep("ok", n_delta),
+          names_delta
+        )
+        private$converged_run[[l_index]] <- stats::setNames(
+          rep(TRUE, n_delta),
+          names_delta
+        )
+        invisible(NULL)
       },
 
       lr_reduce = function(loss) {
@@ -3788,10 +3878,10 @@ OTProblem_ <- R6::R6Class(
               !any(
                 !failed &
                   is.finite(lambda_input_values) &
-                  lambda_input_values > 0
+                  lambda_input_values >= 0
               )
           ) {
-            reason <- "No finite positive lambda candidates were available."
+            reason <- "No finite nonnegative lambda candidates were available."
           }
           if (is.null(reason)) {
             private$prepare_rbf()
@@ -4188,6 +4278,23 @@ sum.weightEnv <- function(..., na.rm = FALSE) {
 
 
 #### Optimizers relying on OTProblem class ####
+# Nearest-neighbour matching with replacement: each target's mass goes to its
+# closest source. This is the lambda -> 0 limit of the COT problem; the loss is
+# the matched cost sum_j b_j min_i C_ij, the unregularized OT distance at w.
+cot_nnm_fit <- function(C_xy, b, n, tensorized) {
+  if (tensorized) {
+    mins <- C_xy$data$argmin(1)
+    cost <- C_xy$data$min(dim = 1L)[[1L]]
+  } else {
+    x <- C_xy$data$x
+    y <- C_xy$data$y
+    mins <- online_by_rows(C_xy, y, x, function(Cb, i) Cb$argmin(2))
+    cost <- online_by_rows(C_xy, y, x, function(Cb, i) Cb$min(dim = 2L)[[1L]])
+  }
+  w <- torch::torch_bincount(self = mins, weights = b, minlength = n)
+  list(weights = w, loss = (cost * b)$sum()$item())
+}
+
 #### NNM class ####
 # maybe make a part of OTProblem...unclear how to unite several problems though...
 NNM <- R6::R6Class(
@@ -4228,52 +4335,18 @@ NNM <- R6::R6Class(
         private$n <- as.integer(ot$n)
       },
       solve = function(...) {
-        C_xy <- private$C_xy
-        if (!private$tensorized) {
-          mins <- online_by_rows(
-            C_xy,
-            C_xy$data$y,
-            C_xy$data$x,
-            function(Cb, i) Cb$argmin(2)
-          )
-          # x <- as_matrix(C_xy$data$x)
-          # y <- as_matrix(C_xy$data$y)
-          # d <- ncol(x)
-          # dim.red <- if (
-          #   utils::packageVersion("rkeops") >= pkg_vers_number("2.0")
-          # ) {
-          #   "0"
-          # } else {
-          #   "1"
-          # }
-          # argmin_op <- rkeops::keops_kernel(
-          #   formula = paste0("ArgMin_Reduction(", C_xy$fun, ",", dim.red, ")"),
-          #   args = c(
-          #     paste0("X = Vi(", d, ")"),
-          #     paste0("Y = Vj(", d, ")")
-          #   )
-          # )
-          # mins <- torch::torch_tensor(
-          #   c(argmin_op(list(x, y))) + 1,
-          #   dtype = torch::torch_int64(),
-          #   device = private$b$device
-          # )
-        } else {
-          mins <- C_xy$data$argmin(1)
-        }
-        w_nnm <- torch::torch_bincount(
-          self = mins,
-          weights = private$b,
-          minlength = private$n
-        )
+        w_nnm <- cot_nnm_fit(
+          private$C_xy,
+          private$b,
+          private$n,
+          private$tensorized
+        )$weights
 
         for (m in ls(private$measures)) {
           if (private$measures[[m]]$adapt == "weights") {
             private$measures[[m]]$weights <- w_nnm
           }
         }
-
-        # return(w_nnm)
       },
       choose_hyperparameters = function(...) {
         self$selected_lambda <- 0.0
@@ -4371,8 +4444,70 @@ def cot_bf_dual(gamma: Tensor, C_xy: Tensor, C_xx: Tensor, a_log: Tensor, b_log:
   loss = (loss_gamma + loss_beta) * -1.0 # mult by neg 1 because is a maximization
                                   
   return {'loss' : loss, 'avg_diff' : measure_diff.detach().norm(), 'bf_diff' :  bf_diff.detach().abs().max(), 'beta_check' : beta_check, 'w1' : w1.detach()}
-  
+
 "
+
+# Stabilized-kernel version of cot_dual above (dev/sinkhorn_speedup_plan.md, forward pass).
+# The kernels are built around a reference u0 and reused while u stays near u0, so each
+# forward call is three matvecs instead of three log-sum-exps over C / eps.
+# Each kernel is normalized along the direction it is summed over, so a row with a very
+# negative u_i (an underflowed weight) still gets a finite cross_lse and self_lse, as in cot_dual.
+dual_kernel_compiled <- local({
+  compiled <- NULL
+  function() {
+    if (is.null(compiled)) {
+      compiled <<- torch::jit_compile(
+        "
+def dual_sums_ok(s: Tensor, s_tiny: float) -> bool:
+  # NaN fails as well
+  return float(s.min()) > s_tiny and float(s.max()) < 1.0 / s_tiny
+
+def dual_kernel_build(u0: Tensor, C_xy: Tensor, C_xx: Tensor, b_log: Tensor, eps: float, n: int):
+  # Ks_ij = exp(u0_i + h0_j - C_ij / eps), columns sum to 1      (for g)
+  score = u0.view(n, 1) - C_xy / eps
+  h0 = -score.logsumexp(dim=0)
+  Ks = score.add_(h0.view(1, -1)).exp_()
+  # Kc_ij = exp(k0_i + g0_j - C_ij / eps), rows sum to 1         (for cross_lse)
+  g0 = b_log + h0
+  cross = C_xy.div(-eps).add_(g0.view(1, -1))
+  k0 = -cross.logsumexp(dim=1)
+  Kc = cross.add_(k0.view(n, 1)).exp_()
+  # Kx_ij = exp(r0_i + u0_j - Cxx_ij / eps), rows sum to 1       (for self_lse)
+  self_score = C_xx.div(-eps).add_(u0.view(1, n))
+  r0 = -self_score.logsumexp(dim=1)
+  Kx = self_score.add_(r0.view(n, 1)).exp_()
+  return {'Ks': Ks, 'Kc': Kc, 'Kx': Kx, 'k0': k0, 'r0': r0}
+
+def cot_dual_kernel(gamma: Tensor, u0: Tensor, Ks: Tensor, Kc: Tensor, Kx: Tensor,
+                    k0: Tensor, r0: Tensor, s_tiny: float):
+  u = gamma.detach() - gamma.detach().max()
+  eu = (u - u0).exp()
+  s = Ks.t().mv(eu)            # g = g0 - log s
+  t = Kc.mv(s.reciprocal())    # cross_lse = log t - k0
+  q = Kx.mv(eu)                # self_lse = log q - r0
+  ok = dual_sums_ok(s, s_tiny) and dual_sums_ok(t, s_tiny) and dual_sums_ok(q, s_tiny)
+  cross_lse = t.log() - k0
+  self_lse = q.log() - r0
+  # from here on, the same as cot_dual
+  log_raw = u + self_lse
+  log_z = log_raw.logsumexp(dim=0)
+  log_w1 = u + cross_lse
+  log_w2 = log_raw - log_z
+  w1 = log_w1.exp()
+  w2 = log_w2.exp()
+  d = cross_lse - self_lse + log_z
+  measure_diff = (w1 - w2).detach()
+  loss = -(gamma - gamma.mean()).dot(measure_diff)
+  return {'loss': loss, 'avg_diff': measure_diff.norm(),
+          'bf_diff': torch.zeros(1, dtype=loss.dtype), 'w1': w1,
+          'w2': w2, 'log_w1': log_w1, 'log_w2': log_w2, 'd': d,
+          'ok': torch.tensor(ok)}
+"
+      )
+    }
+    compiled
+  }
+})
 
 dual_joint_forward_code_tensorized <- "
 def torch_log_weights(a: Tensor):
@@ -4635,6 +4770,9 @@ cotDualOpt <- torch::nn_module(
       torch::torch_zeros(self$n, dtype = self$dtype, device = self$device),
       requires_grad = TRUE
     )
+    # stabilized-kernel forward; switched on by the fixed-point trainer
+    self$use_kernel <- FALSE
+    self$kernel_cache <- new.env()
     private$set_forward(bf = FALSE)
   },
   forward = function(
@@ -4647,6 +4785,13 @@ cotDualOpt <- torch::nn_module(
     bt = NULL,
     delta = NULL
   ) {
+    if (isTRUE(self$use_kernel)) {
+      out <- self$kernel_forward(C_xy, C_xx, b_log, lambda)
+      # NULL means the kernel sums under- or overflowed: use the log-domain forward once
+      if (!is.null(out)) {
+        return(out)
+      }
+    }
     private$ts_forward(
       self$gamma,
       C_xy$data,
@@ -4656,6 +4801,56 @@ cotDualOpt <- torch::nn_module(
       torch::jit_scalar(lambda),
       self$n
     )
+  },
+  kernel_forward = function(C_xy, C_xx, b_log, lambda) {
+    k <- self$kernel_cache
+    eps <- as.numeric(lambda)
+    u <- self$gamma$detach() - self$gamma$detach()$max()
+    # rebuild when the problem changed, after a fallback, or when u has moved far from u0
+    stale <- is.null(k$u0) ||
+      !identical(k$eps, eps) ||
+      !identical(k$C_xy, C_xy$data) ||
+      !identical(k$C_xx, C_xx$data) ||
+      (u - k$u0)$abs()$max()$item() > k$T_abs
+    if (stale) {
+      # only T_abs and s_tiny are used here; n only enters the Sinkhorn floor
+      prec <- sinkhorn_precision(self$dtype, 1L)
+      built <- dual_kernel_compiled()$dual_kernel_build(
+        u,
+        C_xy$data,
+        C_xx$data,
+        b_log,
+        torch::jit_scalar(eps),
+        self$n
+      )
+      k$u0 <- u
+      k$Ks <- built$Ks
+      k$Kc <- built$Kc
+      k$Kx <- built$Kx
+      k$k0 <- built$k0
+      k$r0 <- built$r0
+      k$eps <- eps
+      k$C_xy <- C_xy$data
+      k$C_xx <- C_xx$data
+      k$T_abs <- prec$T_abs
+      k$s_tiny <- prec$s_tiny
+    }
+    out <- dual_kernel_compiled()$cot_dual_kernel(
+      self$gamma,
+      k$u0,
+      k$Ks,
+      k$Kc,
+      k$Kx,
+      k$k0,
+      k$r0,
+      torch::jit_scalar(k$s_tiny)
+    )
+    if (!as.logical(out$ok$item())) {
+      k$u0 <- NULL
+      return(NULL)
+    }
+    out$ok <- NULL
+    out
   },
   backward = function(res) {
     res$loss$backward()
@@ -5033,7 +5228,12 @@ cotDualLegacyTrain <- R6::R6Class(
         private$rbf_input_order <- private$rbf_input_order[lambda_order]
         private$penalty_input_list$lambda <- lambda_raw[lambda_order]
 
-        private$lambda <- private$penalty_list$lambda[1L]
+        # start from the first lambda that needs Sinkhorn; lambda = 0 may be NNM
+        first <- which(private$penalty_input_list$lambda != 0)[1L]
+        if (is.na(first)) {
+          first <- 1L
+        }
+        private$lambda <- private$penalty_list$lambda[first]
 
         # private$niter <- private$ot_niter
         # private$tol <- private$ot_tol
@@ -6488,6 +6688,10 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
       )
       if (length(private$target_objects)) {
         stop("dual.solver = 'fixed_point' does not support balance functions.")
+      }
+      # tensorized fits use the stabilized-kernel forward pass (cotDualOpt$kernel_forward)
+      if (identical(class(private$nn_holder)[1L], "cotDualOpt")) {
+        private$nn_holder$use_kernel <- TRUE
       }
       # initialize a finite potential and retain weights for the lambda path
       self$ot$penalty <- as.numeric(private$lambda)

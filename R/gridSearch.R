@@ -366,7 +366,7 @@ setMethod("cot_solve", signature(object = "ateClass"),
               arm_order <- match(p0$original_index, p1$original_index)
               if (anyNA(arm_order) || !identical(p0$lambda, p1$lambda[arm_order]))
                 stop("ATE arm fits have different lambda grids.")
-              common <- p0$eligible & p1$eligible[arm_order] & is.finite(p0$lambda) & p0$lambda > 0
+              common <- p0$eligible & p1$eligible[arm_order] & is.finite(p0$lambda) & p0$lambda >= 0
               if (!any(common)) stop("No common usable lambda candidate across ATE arms.")
               common_treated <- common[match(p1$original_index, p0$original_index)]
               shared <- control@solver$rbf_shared_scores()

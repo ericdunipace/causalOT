@@ -337,6 +337,10 @@ COT <- R6::R6Class(
 #'   list(details = TRUE)` to retain the evaluation trace. Numeric lambda values
 #'   remain in solver units; for squared Euclidean cost the median solver cost
 #'   is half the median squared distance.
+#'   Without balance functions the default grid starts at `lambda = 0`,
+#'   nearest-neighbour matching with replacement, the exact small-lambda limit.
+#'   It is computed directly, without Sinkhorn, and can be selected like any
+#'   other grid value. A zero in a user-supplied grid is handled the same way.
 #' @param delta The bound for balancing functions if they are being used. Only available for biased entropy penalized optimal transport. Can be a single number or a set of numbers to try.
 #' @param opt.direction `r lifecycle::badge("deprecated")` Use `solver`
 #'   instead. Should the optimizer solve the primal or dual problems. One of

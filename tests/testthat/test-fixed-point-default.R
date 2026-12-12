@@ -4,7 +4,7 @@ testthat::test_that("fixed-point routing and compatibility defaults are explicit
   testthat::expect_identical(default$solver, "fixed_point")
   testthat::expect_identical(default$opt.direction, "dual")
   testthat::expect_identical(default$dual.solver, "fixed_point")
-  testthat::expect_identical(default$niter, 500L)
+  testthat::expect_identical(default$niter, 1000L)
   explicit <- causalOT::cotOptions(solver = "fixed_point")
   testthat::expect_identical(explicit$opt.direction, "dual")
   testthat::expect_identical(explicit$dual.solver, "fixed_point")
@@ -30,7 +30,7 @@ testthat::test_that("default cap is quiet and returns valid fixed-point weights"
   fit <- causalOT:::COT$new(x, y, options = options)
   testthat::expect_no_warning(fit$solve())
   p <- fit$.__enclos_env__$private$optimizer$.__enclos_env__$private
-  testthat::expect_lte(max(unlist(p$iterations_run)), 500)
+  testthat::expect_lte(max(unlist(p$iterations_run)), 1000)
   testthat::expect_true(all(is.finite(fit$weights) & fit$weights >= 0))
   testthat::expect_equal(sum(fit$weights), 1, tolerance = 1e-10)
   testthat::expect_true(any(unlist(p$reason_run) == "niter"))

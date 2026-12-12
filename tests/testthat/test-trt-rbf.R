@@ -140,13 +140,14 @@ test_that("grid selection scores solver-unit candidates directly", {
   prep <- cot_trt_rbf_prepare(cot_trt_rbf_context(x, z))
   grid <- c(10, 0, 1, Inf, 10, 2)
   res <- cot_trt_rbf_grid(prep, grid)
-  expected <- vapply(grid[c(1, 3, 5, 6)], function(v)
+  expected <- vapply(grid[c(1, 2, 3, 5, 6)], function(v)
     cot_trt_rbf_score(prep$C, prep$z, v / prep$median_cost)$score, numeric(1))
-  expect_equal(res$scores[c(1, 3, 5, 6)], expected)
-  expect_true(all(is.infinite(res$scores[c(2, 4)])))
+  expect_equal(res$scores[c(1, 2, 3, 5, 6)], expected)
+  expect_true(is.infinite(res$scores[4]))
   expect_equal(res$scores[1], res$scores[5])
   expect_equal(res$lambda, grid[res$selected_index])
-  expect_error(cot_trt_rbf_grid(prep, c(0, Inf)), "No eligible")
+  expect_identical(cot_trt_rbf_grid(prep, c(0, Inf))$lambda, 0)
+  expect_error(cot_trt_rbf_grid(prep, c(-1, Inf)), "No eligible")
   scaled <- prep; scaled$median_cost <- 9 * prep$median_cost
   res2 <- cot_trt_rbf_grid(scaled, grid * 9)
   expect_equal(res2$scores, res$scores)
@@ -319,7 +320,7 @@ test_that("composite objectives use one explicit pooled criterion", {
   expect_equal(observed, cot_trt_rbf_grid(prepared, c(2, 1))$scores)
 })
 
-test_that("zero and infinite input candidates cannot be selected", {
+test_that("infinite input candidates cannot be selected; zero (NNM) can", {
   testthat::skip_if_not(torch::torch_is_installed())
   x <- matrix(seq_len(8), ncol = 1)
   ot <- OTProblem(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
@@ -329,8 +330,10 @@ test_that("zero and infinite input candidates cannot be selected", {
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   info <- ot$info()$hyperparam.metrics
   expect_equal(info$lambda.selected, 2)
-  expect_equal(info$lambda.details$eligible, c(FALSE, TRUE, TRUE, FALSE))
-  expect_true(all(is.infinite(info$lambda[c(1, 4)])))
+  expect_equal(info$lambda.grid, c(Inf, 2, 2, 0))
+  expect_equal(info$lambda.details$eligible, c(FALSE, TRUE, TRUE, TRUE))
+  expect_true(is.infinite(info$lambda[1]))
+  expect_true(all(is.finite(info$lambda[2:4])))
 })
 
 test_that("grid selection does not snap the adaptive optimum to the grid", {

@@ -896,7 +896,8 @@ representation. If omitted, reuse the setup snapshot.}
 \item \code{hyperparam.metrics} A list of the bootstrap evaluation for delta and lambda values
 \item \code{polish} Per-lambda and per-delta polish \code{status} and \code{iterations}.
 Eligible fixed-point fits report the same refinement or skip statuses
-as eligible primal fits; \code{none} means polishing was disabled.
+as eligible primal fits; \code{none} means polishing was disabled; \code{nnm}
+marks \code{lambda = 0}, solved exactly by nearest-neighbour matching.
 \item \code{converged} whether the Frank–Wolfe gap is below atol + tol * D.
 \item \code{reason} Per-lambda and per-delta outcome message: \code{ok}, \code{niter},
 \verb{gap above tolerance}, \verb{gap unavailable}, \verb{polish error: <msg>}, or

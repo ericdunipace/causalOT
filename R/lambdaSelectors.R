@@ -72,7 +72,8 @@ cot_to_numeric_matrix <- function(x) {
 # deletion identity uses the full-sample ridge penalty alpha * n
 cot_trt_rbf_score <- function(C, z, t, alphas = 10^seq(-3, 1, 0.5)) {
   n <- length(z)
-  K <- exp(-C / t)
+  # t = 0 is the limit of exp(-C / t): 1 where the cost is 0, else 0
+  K <- if (t == 0) (C == 0) * 1 else exp(-C / t)
   Kc <- sweep(sweep(K, 1L, rowMeans(K)), 2L, colMeans(K)) + mean(K)
   eig <- eigen((Kc + t(Kc)) / 2, symmetric = TRUE)
   tol <- 1e-8 * max(1, max(abs(eig$values)))
@@ -410,11 +411,12 @@ cot_trt_rbf_grid <- function(
   cache = NULL
 ) {
   reasons <- rep(NA_character_, length(lambda))
+  # lambda = 0 (nearest-neighbour matching) is scored with its limit kernel
   reasons[
-    !is.finite(lambda) | lambda <= 0
-  ] <- "lambda is not finite and positive"
+    !is.finite(lambda) | lambda < 0
+  ] <- "lambda is not finite and nonnegative"
   reasons[!eligible] <- "numerically failed fit"
-  eligible <- eligible & is.finite(lambda) & lambda > 0
+  eligible <- eligible & is.finite(lambda) & lambda >= 0
   scores <- rep(Inf, length(lambda))
   alpha <- rep(NA_real_, length(lambda))
   for (value in unique(lambda[eligible])) {
