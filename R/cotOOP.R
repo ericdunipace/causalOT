@@ -1311,6 +1311,7 @@ OTProblem_ <- R6::R6Class(
         private$polish_info <- private$polish_gap <- private$polish_weights <- list()
         self$polished_weights <- NULL
         private$converged_run <- private$iterations_run <- private$final_loss <- private$weights_list <- list()
+        private$sinkhorn_floor_run <- list()
         prob_names <- ls(private$problems)
         # Preserve original supports and masses before any optimization mutates them.
         private$rbf_prepared <- NULL
@@ -1735,6 +1736,7 @@ OTProblem_ <- R6::R6Class(
           length(private$penalty_list$lambda)
         ) |>
           setNames(as.character(private$penalty_list$lambda))
+        private$sinkhorn_floor_run <- private$converged_run
 
         # optimize over lambda values
         private$reason_run <- vector(
@@ -2179,11 +2181,16 @@ OTProblem_ <- R6::R6Class(
       #' \item `iterations` The number of iterations run for each combination of parameters
       #' \item `balance.function.differences` The final differences in the balance functions
       #' \item `hyperparam.metrics` A list of the bootstrap evaluation for delta and lambda values
-      #' \item `polish` Per-lambda and per-delta polish `status` and `iterations`.
+      #' \item `polish` Per-lambda and per-delta polish `status` and `iterations`,
+      #' and `sinkhorn_floor_hit`, whether the polish's last Sinkhorn solve stopped
+      #' at the dtype's rounding floor.
       #' Eligible fixed-point fits report the same refinement or skip statuses
       #' as eligible primal fits; `none` means polishing was disabled; `nnm`
       #' marks `lambda = 0`, solved exactly by nearest-neighbour matching.
       #' \item `converged` whether the Frank–Wolfe gap is below atol + tol * D.
+      #' \item `sinkhorn_floor_hit` Per-lambda and per-delta: whether the last
+      #' Sinkhorn solve of the fit asked for a tolerance below the dtype's rounding
+      #' floor and stopped at the floor (counted as converged).
       #' \item `reason` Per-lambda and per-delta outcome message: `ok`, `niter`,
       #' `gap above tolerance`, `gap unavailable`, `polish error: <msg>`, or
       #' `error: <msg>`.}
@@ -2221,6 +2228,7 @@ OTProblem_ <- R6::R6Class(
           hyperparam.metrics = metrics,
           reason = private$reason_run,
           converged = private$converged_run,
+          sinkhorn_floor_hit = private$sinkhorn_floor_run,
           polish = private$polish_info
         ))
       }
@@ -2252,6 +2260,7 @@ OTProblem_ <- R6::R6Class(
       phase1_cert = list(fw_gap = NA_real_, divergence = NA_real_),
       args_set = "logical",
       converged_run = "list",
+      sinkhorn_floor_run = list(),
       final_loss = "list",
       iterations_run = "list",
       lbfgs_reset = 0L,
@@ -2999,11 +3008,13 @@ OTProblem_ <- R6::R6Class(
           status,
           iterations = 0L,
           gap = NA_real_,
-          D = NA_real_
+          D = NA_real_,
+          floor_hit = FALSE
         ) {
           private$polish_info[[key]][[dkey]] <- list(
             status = status,
-            iterations = iterations
+            iterations = iterations,
+            sinkhorn_floor_hit = floor_hit
           )
           private$polish_gap[[key]][[dkey]] <- c(gap = gap, D = D)
         }
@@ -3146,7 +3157,13 @@ OTProblem_ <- R6::R6Class(
         } else {
           "gap above tolerance"
         }
-        save(result$status, result$iterations, result$gap, result$divergence)
+        save(
+          result$status,
+          result$iterations,
+          result$gap,
+          result$divergence,
+          isTRUE(private$polish_cache$twin$sinkhorn_floor_hit)
+        )
         res
       },
 
@@ -3164,6 +3181,7 @@ OTProblem_ <- R6::R6Class(
         losses_delta <- vector("numeric", n_delta) |> setNames(names_delta)
         reason_delta <- setNames(rep("gap unavailable", n_delta), names_delta)
         converged_delta <- vector("logical", n_delta) |> setNames(names_delta)
+        floor_delta <- vector("logical", n_delta) |> setNames(names_delta)
 
         # run loop over delta values
         for (d_index in seq_along(private$penalty_list$delta)) {
@@ -3207,6 +3225,12 @@ OTProblem_ <- R6::R6Class(
           losses_delta[[paste(d)]] <- res$loss
           iter_delta[[paste(d)]] <- res$iter
           converged_delta[[paste(d)]] <- res$converged
+          # last Sinkhorn solve of this fit stopped at the rounding floor
+          floor_delta[[paste(d)]] <- any(vapply(
+            ls(private$ot_objects),
+            function(k) isTRUE(private$ot_objects[[k]]$sinkhorn_floor_hit),
+            logical(1)
+          ))
 
           # Store exact zeros above; interiorize only the next warm start.
           if (
@@ -3224,6 +3248,7 @@ OTProblem_ <- R6::R6Class(
           iter = iter_delta,
           reason = reason_delta,
           converged = converged_delta,
+          sinkhorn_floor_hit = floor_delta,
           weights = weights_delta,
           states = states_delta
         ))
@@ -3263,6 +3288,7 @@ OTProblem_ <- R6::R6Class(
 
           private$reason_run[[l_index]] <- res$reason
           private$converged_run[[l_index]] <- res$converged
+          private$sinkhorn_floor_run[[l_index]] <- res$sinkhorn_floor_hit
         }
       },
 
@@ -3303,7 +3329,8 @@ OTProblem_ <- R6::R6Class(
           weights_delta[[dkey]] <- weights
           private$polish_info[[key]][[dkey]] <- list(
             status = "nnm",
-            iterations = 0L
+            iterations = 0L,
+            sinkhorn_floor_hit = FALSE
           )
           private$polish_gap[[key]][[dkey]] <- c(gap = 0, D = nn$loss)
           private$polish_weights[[key]][[dkey]] <- as.numeric(
@@ -3341,6 +3368,10 @@ OTProblem_ <- R6::R6Class(
         )
         private$converged_run[[l_index]] <- stats::setNames(
           rep(TRUE, n_delta),
+          names_delta
+        )
+        private$sinkhorn_floor_run[[l_index]] <- stats::setNames(
+          rep(FALSE, n_delta),
           names_delta
         )
         invisible(NULL)

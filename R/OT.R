@@ -471,6 +471,9 @@ cost_requires_grad <- function(C) {
 
 sinkhorn_ratio <- TRUE
 
+# Online solves use the stabilized online kernels (Phase 2b); FALSE falls back to today's online ratio pass.
+sinkhorn_online_kernel <- TRUE
+
 # Rounding floor of the stabilized kernel sweeps, as a multiple of sqrt(n) * u.
 # The bench problem plateaus at about 1.1 * sqrt(n) * u (dev/sinkhorn_speedup_plan.md).
 sinkhorn_floor_factor <- 8
@@ -499,10 +502,13 @@ OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
 
     if (self$debias) {
       f_xx <- private$sinkhorn_self_loop("x", niter, tol)
-      g_yy <- if (private$g_yy_current()) {
-        private$pot$g_yy
+      # a reused g_yy keeps the tolerance it was solved at
+      g_yy_tol <- tol
+      if (private$g_yy_current(tol)) {
+        g_yy <- private$pot$g_yy
+        g_yy_tol <- private$g_yy_key$tol
       } else {
-        private$sinkhorn_self_loop("y", niter, tol)
+        g_yy <- private$sinkhorn_self_loop("y", niter, tol)
       }
       self$potentials <- list(
         f_xy = fg_list$f_xy,
@@ -510,34 +516,41 @@ OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
         f_xx = f_xx,
         g_yy = g_yy
       )
-      private$g_yy_key <- private$g_yy_inputs()
+      private$g_yy_key <- private$g_yy_inputs(g_yy_tol)
     } else {
       self$potentials <- list(f_xy = fg_list$f_xy, g_yx = fg_list$g_yx)
     }
   }
+  private$sinkhorn_flags()
+
+  return(invisible(self))
+})
+
+# public convergence and floor flags from the last solves; a reused g_yy keeps its own
+OT$set("private", "sinkhorn_flags", function() {
   self$sinkhorn_converged <- isTRUE(private$xy_converged) &&
     (!self$debias ||
       (isTRUE(private$xx_converged$x) && isTRUE(private$xx_converged$y)))
   self$sinkhorn_floor_hit <- isTRUE(private$xy_floor_hit) ||
     (self$debias &&
       (isTRUE(private$xx_floor_hit$x) || isTRUE(private$xx_floor_hit$y)))
-
-  return(invisible(self))
+  invisible(NULL)
 })
 
 # get the inputs needed for g_yy
-OT$set("private", "g_yy_inputs", function() {
+OT$set("private", "g_yy_inputs", function(tol) {
   if (cost_requires_grad(self$C_yy) || private$b_$requires_grad) {
     return(NULL)
   }
   list(
     b = private$b_$detach()$clone(),
     C = self$C_yy$data,
-    eps = as.numeric(self$penalty)
+    eps = as.numeric(self$penalty),
+    tol = tol
   )
 })
-# identify if g_yy needs updating
-OT$set("private", "g_yy_current", function() {
+# identify if g_yy needs updating: same inputs, solved at a tol no looser than this one
+OT$set("private", "g_yy_current", function(tol) {
   key <- private$g_yy_key
   if (is.null(key) || !sinkhorn_usable(private$pot$g_yy)) {
     return(FALSE)
@@ -545,7 +558,8 @@ OT$set("private", "g_yy_current", function() {
   if (cost_requires_grad(self$C_yy) || private$b_$requires_grad) {
     return(FALSE)
   }
-  identical(key$C, self$C_yy$data) &&
+  key$tol <= tol &&
+    identical(key$C, self$C_yy$data) &&
     identical(key$eps, as.numeric(self$penalty)) &&
     torch::torch_equal(key$b, private$b_$detach())
 })
@@ -570,6 +584,7 @@ OT$set("public", "sinkhorn_cot", function(niter = 1e3, tol = 1e-7) {
       self$potentials <- list(f_xy = fg_list$f_xy, g_yx = fg_list$g_yx)
     }
   })
+  private$sinkhorn_flags()
   # torch::autograd_set_grad_mode(enabled = TRUE)
   return(invisible(self))
 })
@@ -596,6 +611,7 @@ OT$set("public", "sinkhorn_ccp_eval", function(niter = 1e3, tol = 1e-7) {
       self$a$dot(f_xx) -
       self$b$dot(g_yy)
   })
+  private$sinkhorn_flags()
 
   list(
     loss = loss,
@@ -626,6 +642,7 @@ OT$set("public", "sinkhorn_smc", function(niter = 1e3, tol = 1e-7) {
       self$potentials <- list(f_xy = fg_list$f_xy, g_yx = fg_list$g_yx)
     }
   }
+  private$sinkhorn_flags()
   return(invisible(self))
 })
 
@@ -676,6 +693,25 @@ OT$set(
           torch::jit_scalar(eps),
           torch::jit_scalar(max(tol, overflow$floor)),
           torch::jit_scalar(sinkhorn_anderson_m_xx),
+          torch::jit_scalar(overflow$T_abs),
+          torch::jit_scalar(overflow$s_tiny),
+          torch::jit_scalar(overflow$ridge)
+        )
+        f_xx <- out$f
+        iterations <- out$iterations$item()
+        converged <- as.logical(out$converged$item())
+        floor_hit <- converged && tol < overflow$floor
+      } else if (!self$tensorized && !identical(C_xx$algorithm, "user") && sinkhorn_ratio && sinkhorn_online_kernel) {
+        x <- C_xx$data$x$detach()
+        overflow <- sinkhorn_precision(self$dtype, a_log$numel())
+        out <- sinkhorn_compiled()$sinkhorn_xx_online_kernel(
+          x, a_log, a, f_xx,
+          torch::torch_tensor(epsilons, dtype = torch::torch_double()),
+          torch::jit_scalar(eps),
+          torch::jit_scalar(max(tol, overflow$floor)),
+          torch::jit_scalar(sinkhorn_anderson_m_xx),
+          torch::jit_scalar(as.numeric(C_xx$p)),
+          torch::jit_scalar(online_rows(x, nrow(x))),
           torch::jit_scalar(overflow$T_abs),
           torch::jit_scalar(overflow$s_tiny),
           torch::jit_scalar(overflow$ridge)
@@ -827,6 +863,27 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
       f_xy <- out$f
       g_yx <- out$g
       converged <- as.logical(out$converged$item())
+    } else if (!self$tensorized && !identical(C_xy$algorithm, "user") && sinkhorn_ratio && sinkhorn_online_kernel) {
+      x <- C_xy$data$x$detach()
+      y <- C_xy$data$y$detach()
+      overflow <- sinkhorn_precision(self$dtype, max(a_log$numel(), b_log$numel()))
+      out <- sinkhorn_compiled()$sinkhorn_xy_online_kernel(
+        x, y, a_log, b_log, a, b, f_xy, g_yx,
+        torch::torch_tensor(epsilons, dtype = torch::torch_double()),
+        torch::jit_scalar(eps),
+        torch::jit_scalar(max(tol, overflow$floor)),
+        torch::jit_scalar(sinkhorn_anderson_m_xy),
+        torch::jit_scalar(as.numeric(C_xy$p)),
+        torch::jit_scalar(online_rows(x, nrow(y))),
+        torch::jit_scalar(online_rows(y, nrow(x))),
+        torch::jit_scalar(overflow$T_abs),
+        torch::jit_scalar(overflow$s_tiny),
+        torch::jit_scalar(overflow$ridge)
+      )
+      f_xy <- out$f
+      g_yx <- out$g
+      converged <- as.logical(out$converged$item())
+      floor_hit <- converged && tol < overflow$floor
     } else if (!identical(C_xy$algorithm, "user")) {
       x <- C_xy$data$x$detach()
       y <- C_xy$data$y$detach()

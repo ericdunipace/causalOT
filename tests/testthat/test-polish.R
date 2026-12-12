@@ -328,7 +328,7 @@ test_that('polished convergence uses the user tol and an unchanged polish keeps 
       )
       expect_identical(
         info$polish[[1]][[1]],
-        list(status = 'maxit', iterations = 3L)
+        list(status = 'maxit', iterations = 3L, sinkhorn_floor_hit = FALSE)
       )
       if (!changed) expect_identical(cot$weights, baseline$weights)
     }

@@ -432,6 +432,174 @@ def sinkhorn_xx_kernel(C: Tensor,
     # return lu_new because if code has taken an anderson accel step, then potential is not strictly correct
     return {'f': f0 + lu_new * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
      
+def online_kernel_parts(x: Tensor, y: Tensor, f0: Tensor, g0: Tensor,
+                        e: float, p: float) -> Tuple[Tensor, Tensor, Tensor]:
+    # Fixed pieces of K_ji = exp((f0_i + g0_j - C(x_i, y_j)) / e). Built once per
+    # absorption, so every sweep recomputes the same rounded blocks bit for bit.
+    if p == 2.0:
+        xt = (x / e).t().contiguous()
+        fx = ((f0 - (x * x).sum(1) / 2.0) / e).view(1, -1)
+        gy = ((g0 - (y * y).sum(1) / 2.0) / e).view(-1, 1)
+    else:
+        xt = x
+        fx = f0.view(1, -1)
+        gy = g0.view(-1, 1)
+    return xt, fx, gy
+
+def online_kernel_block(x: Tensor, y: Tensor, xt: Tensor, fx: Tensor, gy: Tensor,
+                        j: int, rows: int, e: float, p: float) -> Tensor:
+    # rows j:j+rows of y against all of x
+    if p == 2.0:
+        return torch.addmm(fx, y[j:j + rows], xt).add_(gy[j:j + rows]).exp_()
+    return ((gy[j:j + rows] + fx - online_cost_block(y[j:j + rows], x, p)) / e).exp_()
+
+def online_kernel_sweep(x: Tensor, y: Tensor, xt: Tensor, fx: Tensor, gy: Tensor,
+                        lu: Tensor, a: Tensor, b: Tensor, e: float, p: float,
+                        rows_y: int, s_tiny: float) -> Tuple[Tensor, Tensor, bool]:
+    # Same as kernel_sweep, one pass over blocks of y:
+    # s_j = sum_i K_ji a_i e^{lu_i} is complete inside block j, so t accumulates in the same pass.
+    au = a * lu.exp()
+    s = torch.empty(y.size(0), dtype=x.dtype, device=x.device)
+    t = torch.zeros(x.size(0), dtype=x.dtype, device=x.device)
+    for j in range(0, y.size(0), rows_y):
+        K = online_kernel_block(x, y, xt, fx, gy, j, rows_y, e, p)
+        sj = K.mv(au)
+        s[j:j + rows_y] = sj
+        t += K.t().mv(b[j:j + rows_y] / sj)    # b_j e^{lv_j} = b_j / s_j
+    lv = -s.log()
+    lu_new = -t.log()
+    c = b.dot(lv)                              # gauge: keep b.g = 0
+    ok = sums_ok(s, s_tiny) and sums_ok(t, s_tiny)
+    return lu_new + c, lv - c, ok
+
+def online_log_sweep(x: Tensor, y: Tensor, f0: Tensor, g0: Tensor, lu: Tensor, e: float,
+                     a_log: Tensor, b_log: Tensor, b: Tensor, p: float,
+                     rows_x: int, rows_y: int) -> Tuple[Tensor, Tensor]:
+    f = f0 + lu * e
+    g = online_softmin(y, x, f / e + a_log, 1.0 / e, p, rows_y)
+    g = g - b.dot(g)
+    Tf = online_softmin(x, y, g / e + b_log, 1.0 / e, p, rows_x)
+    return (Tf - f0) / e, (g - g0) / e
+
+def sinkhorn_xy_online_kernel(x: Tensor, y: Tensor,
+                a_log: Tensor, b_log: Tensor, a: Tensor, b: Tensor,
+                f_xy: Tensor, g_yx: Tensor,
+                eps_path: Tensor, eps: float, tol: float, m: int,
+                p: float, rows_x: int, rows_y: int,
+                T_abs: float, s_tiny: float, ridge_rel: float):
+    e_prev = -1.0
+    c0 = b.dot(g_yx)
+    f0 = f_xy + c0
+    g0 = g_yx - c0
+    lu = torch.zeros_like(f0)
+    lv = torch.zeros_like(g0)
+    lu_new = lu
+    xt = x                      # typed placeholders, set at the first absorption
+    fx = f0.view(1, -1)
+    gy = g0.view(-1, 1)
+    iterations = 0
+    converged = False
+    F_hist: List[Tensor] = []
+    R_hist: List[Tensor] = []
+    viol_prev = -1.0
+    absorb = False
+    for k in range(eps_path.numel()):
+        e = float(eps_path[k])
+        if e != e_prev or absorb or float(lu.abs().max()) > T_abs or float(lv.abs().max()) > T_abs:
+            f0 = f0 + lu * e_prev    # fold in with the OLD e; lu = 0 on iteration 1
+            g0 = g0 + lv * e_prev
+            xt, fx, gy = online_kernel_parts(x, y, f0, g0, e, p)
+            lu = torch.zeros_like(f0)
+            lv = torch.zeros_like(g0)
+            F_hist.clear()
+            R_hist.clear()
+            absorb = False
+            e_prev = e
+        lu_new, lv, ok = online_kernel_sweep(x, y, xt, fx, gy, lu, a, b, e, p, rows_y, s_tiny)
+        if not ok:
+            lu_new, lv = online_log_sweep(x, y, f0, g0, lu, e, a_log, b_log, b, p, rows_x, rows_y)
+            absorb = True
+        iterations += 1
+        r = lu_new - lu
+        viol = float(r.abs().max())
+
+        # stopping rule; tol is already max(tol, floor), see sinkhorn_precision() in OT.R
+        if e == eps and viol < tol:
+            converged = True
+            break
+        if e != eps or m == 0:
+            lu = lu_new
+            continue
+        if viol_prev >= 0.0 and viol > 2.0 * viol_prev:
+            F_hist.clear()
+            R_hist.clear()
+        viol_prev = viol
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m, ridge_rel)
+    return {'f': f0 + lu_new * e_prev, 'g': g0 + lv * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
+
+def online_kernel_self_sweep(x: Tensor, xt: Tensor, fx: Tensor, gx: Tensor, lu: Tensor,
+                             a: Tensor, e: float, p: float, rows: int,
+                             s_tiny: float) -> Tuple[Tensor, bool]:
+    # K_ji = exp((f0_i + f0_j - C_ji) / e), symmetric; s_j = sum_i K_ji a_i e^{lu_i}
+    au = a * lu.exp()
+    s = torch.empty(x.size(0), dtype=x.dtype, device=x.device)
+    for j in range(0, x.size(0), rows):
+        K = online_kernel_block(x, x, xt, fx, gx, j, rows, e, p)
+        s[j:j + rows] = K.mv(au)
+    return 0.5 * (lu - s.log()), sums_ok(s, s_tiny)
+
+def online_log_self_sweep(x: Tensor, f0: Tensor, lu: Tensor, e: float, a_log: Tensor,
+                          p: float, rows: int) -> Tensor:
+    f = f0 + lu * e
+    S = online_softmin(x, x, f / e + a_log, 1.0 / e, p, rows)
+    return (0.5 * (f + S) - f0) / e
+
+def sinkhorn_xx_online_kernel(x: Tensor, a_log: Tensor, a: Tensor, f_xx: Tensor,
+            eps_path: Tensor, eps: float, tol: float, m: int,
+            p: float, rows: int,
+            T_abs: float, s_tiny: float, ridge_rel: float):
+    e_prev = -1.0
+    f0 = f_xx
+    lu = torch.zeros_like(f0)
+    lu_new = lu
+    xt = x
+    fx = f0.view(1, -1)
+    gx = f0.view(-1, 1)
+    iterations = 0
+    converged = False
+    F_hist: List[Tensor] = []
+    R_hist: List[Tensor] = []
+    viol_prev = -1.0
+    absorb = False
+    for k in range(eps_path.numel()):
+        e = float(eps_path[k])
+        if e != e_prev or absorb or float(lu.abs().max()) > T_abs:
+            f0 = f0 + lu * e_prev
+            xt, fx, gx = online_kernel_parts(x, x, f0, f0, e, p)
+            lu = torch.zeros_like(f0)
+            F_hist.clear()
+            R_hist.clear()
+            absorb = False
+            e_prev = e
+        lu_new, ok = online_kernel_self_sweep(x, xt, fx, gx, lu, a, e, p, rows, s_tiny)
+        if not ok:
+            lu_new = online_log_self_sweep(x, f0, lu, e, a_log, p, rows)
+            absorb = True
+        iterations += 1
+        r = lu_new - lu
+        viol = float(r.abs().max())
+        if e == eps and viol < tol:
+            converged = True
+            break
+        if e != eps or m == 0:
+            lu = lu_new
+            continue
+        if viol_prev >= 0.0 and viol > 2.0 * viol_prev:
+            F_hist.clear()
+            R_hist.clear()
+        viol_prev = viol
+        lu = anderson_step(lu_new, r, F_hist, R_hist, m, ridge_rel)
+    return {'f': f0 + lu_new * e_prev, 'iterations': torch.tensor(iterations), 'converged': torch.tensor(converged)}
 "
       )
     }
