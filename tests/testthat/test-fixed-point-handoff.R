@@ -1,4 +1,4 @@
-testthat::test_that("fixed-point handoff stops no later and the polish finishes", {
+testthat::test_that("fixed-point handoff stops earlier and the polish finishes", {
   causalOT:::torch_check()
   torch::torch_set_num_threads(1L)
   set.seed(42)
@@ -14,7 +14,7 @@ testthat::test_that("fixed-point handoff stops no later and the polish finishes"
     fit
   })
   info <- lapply(fits, function(f) f$.__enclos_env__$private$optimizer$info())
-  testthat::expect_lte(info[[2]]$iterations[[1]][[1]], info[[1]]$iterations[[1]][[1]])
+  testthat::expect_lt(info[[2]]$iterations[[1]][[1]], info[[1]]$iterations[[1]][[1]])
   testthat::expect_true(info[[2]]$polish[[1]][[1]]$status %in% c("refined", "already_optimal"))
 })
 

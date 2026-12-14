@@ -6959,7 +6959,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
     eta_decay = .5,
     # reserve 1% of ot_tol for Sinkhorn check discrepancies
     convergence_margin = .01,
-        # looser stop when the Newton polish will finish the fit
+    # looser stop when the Newton polish will finish the fit
     polish_handoff = 10,
     fp_handoff = function(cert, tol) {
       k <- private$polish_handoff
@@ -7062,7 +7062,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
         reason <- "niter"
         res <- private$fp_forward()
         last_ess <- 1 / res$w2$square()$sum()$item()
-                # hand off early only when the polish will run
+        # hand off early only when the polish will run
         use_handoff <- private$polish_handoff > 1 &&
           private$polish_method == "auto" &&
           isTRUE(private$polish_eligible())
@@ -7075,7 +7075,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
           slack <- private$safeguard_slack *
             private$ot_tol *
             cot_conv_scale(self$ot)
-                    passed <- private$fp_converged(cert, tol)
+          passed <- private$fp_converged(cert, tol)
           handed_off <<- !passed && use_handoff && private$fp_handoff(cert, tol)
           if (passed || handed_off || cert$divergence < best$divergence) {
             best <<- c(
@@ -7199,7 +7199,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
               stalled ||
               ess < last_ess / 2
           ) {
-                        passed <- check(i)
+            passed <- check(i)
             if (passed || handed_off || stalled || stopped) {
               if (passed) {
                 reason <- "ok"
