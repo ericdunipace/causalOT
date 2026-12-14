@@ -3112,7 +3112,15 @@ OTProblem_ <- R6::R6Class(
             # one twin per path: new lambda, same float64 costs
             twin <- cache$twin
             twin$penalty <- ot$penalty
-            twin$potentials <- NULL
+            # warm start from the main fit, which just solved at these weights
+            pot <- ot$potentials
+            if (length(pot) == 4L) {
+              twin$potentials <- lapply(pot, function(p) {
+                as_cpu_double_tensor(p)$clone()
+              })
+            } else {
+              twin$potentials <- NULL
+            }
             twin$a <- as_cpu_double_tensor(ot$a)
             cot_newton_polish(twin)
           }),
@@ -6951,6 +6959,17 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
     eta_decay = .5,
     # reserve 1% of ot_tol for Sinkhorn check discrepancies
     convergence_margin = .01,
+        # looser stop when the Newton polish will finish the fit
+    polish_handoff = 10,
+    fp_handoff = function(cert, tol) {
+      k <- private$polish_handoff
+      cot_converged(
+        cert$fw_gap + private$convergence_margin * private$ot_tol,
+        cert$divergence,
+        private$ot_tol * k,
+        tol * k
+      )
+    },
     fp_converged = function(cert, tol) {
       cot_converged(
         cert$fw_gap + private$convergence_margin * private$ot_tol,
@@ -7043,6 +7062,11 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
         reason <- "niter"
         res <- private$fp_forward()
         last_ess <- 1 / res$w2$square()$sum()$item()
+                # hand off early only when the polish will run
+        use_handoff <- private$polish_handoff > 1 &&
+          private$polish_method == "auto" &&
+          isTRUE(private$polish_eligible())
+        handed_off <- FALSE
         check <- function(iter) {
           cert <- private$fp_checkpoint(res$w2)
           if (!is.finite(cert$divergence) || !is.finite(cert$fw_gap)) {
@@ -7051,8 +7075,9 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
           slack <- private$safeguard_slack *
             private$ot_tol *
             cot_conv_scale(self$ot)
-          passed <- private$fp_converged(cert, tol)
-          if (passed || cert$divergence < best$divergence) {
+                    passed <- private$fp_converged(cert, tol)
+          handed_off <<- !passed && use_handoff && private$fp_handoff(cert, tol)
+          if (passed || handed_off || cert$divergence < best$divergence) {
             best <<- c(
               cert,
               list(u = u$detach()$clone(), weights = res$w2$detach()$clone())
@@ -7174,10 +7199,12 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
               stalled ||
               ess < last_ess / 2
           ) {
-            passed <- check(i)
-            if (passed || stalled || stopped) {
+                        passed <- check(i)
+            if (passed || handed_off || stalled || stopped) {
               if (passed) {
                 reason <- "ok"
+              } else if (handed_off) {
+                reason <- "handoff"
               } else if (!stopped) {
                 reason <- "stalled"
               }

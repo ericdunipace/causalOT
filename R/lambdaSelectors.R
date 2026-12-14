@@ -75,7 +75,13 @@ cot_trt_rbf_score <- function(C, z, t, alphas = 10^seq(-3, 1, 0.5)) {
   # t = 0 is the limit of exp(-C / t): 1 where the cost is 0, else 0
   K <- if (t == 0) (C == 0) * 1 else exp(-C / t)
   Kc <- sweep(sweep(K, 1L, rowMeans(K)), 2L, colMeans(K)) + mean(K)
-  eig <- eigen((Kc + t(Kc)) / 2, symmetric = TRUE)
+  A <- torch::torch_tensor(
+    (Kc + t(Kc)) / 2,
+    dtype = torch::torch_double(),
+    device = torch::torch_device("cpu")
+  )$clone()
+  e <- torch::linalg_eigh(A)
+  eig <- list(values = as.numeric(e[[1]]), vectors = as.matrix(e[[2]]))
   tol <- 1e-8 * max(1, max(abs(eig$values)))
   if (min(eig$values) < -tol) {
     stop("Treatment kernel is materially indefinite.")
@@ -371,7 +377,11 @@ cot_trt_rbf_prepare <- function(
     stop("lambda selection by 'auto' requires a symmetric cost.")
   }
   Cc <- sweep(sweep(C, 1L, rowMeans(C)), 2L, colMeans(C)) + mean(C)
-  ev <- eigen(-(Cc + t(Cc)) / 2, symmetric = TRUE, only.values = TRUE)$values
+  ev <- as.numeric(torch::linalg_eigvalsh(torch::torch_tensor(
+    -(Cc + t(Cc)) / 2,
+    dtype = torch::torch_double(),
+    device = torch::torch_device("cpu")
+  )$clone()))
   if (min(ev) < -1e-8 * max(1, max(abs(ev)))) {
     stop(structure(
       list(
