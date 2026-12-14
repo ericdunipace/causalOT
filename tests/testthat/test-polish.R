@@ -207,7 +207,7 @@ test_that('polished fits converge, keep exact zeros, and return float64 weights'
     expect_true(all(unlist(info$converged)))
     expect_true(all(unlist(info$reason) == 'ok'))
     entry <- info$polish[['2']][[1]]
-    expect_named(entry, c('status', 'iterations'))
+    expect_named(entry, c('status', 'iterations', 'sinkhorn_floor_hit'))
     expect_true(entry$status %in% c('refined', 'already_optimal'))
     if (fit_optimizer(cot)$selected_lambda == 2) {
       expect_equal(cot$weights, reference, tolerance = 1e-6)
