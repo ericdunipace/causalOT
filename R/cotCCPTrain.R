@@ -63,6 +63,7 @@ cotCCPTrain <- R6::R6Class(
       private$ccp_setup()
       private$reason_run <- list()
       private$sinkhorn_floor_run <- list()
+      private$sinkhorn_evals_run <- list()
       private$iterate_over_lambda(niter, tol)
       private$check_fit_path()
 
@@ -448,6 +449,7 @@ cotCCPTrain <- R6::R6Class(
         private$converged_run[[as.character(l)]] <- res$converged
         private$reason_run[[as.character(l)]] <- res$reason
         private$sinkhorn_floor_run[[as.character(l)]] <- res$sinkhorn_floor_hit
+        private$sinkhorn_evals_run[[as.character(l)]] <- res$sinkhorn_evals
       }
     },
 

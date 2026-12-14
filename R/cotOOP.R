@@ -1312,6 +1312,7 @@ OTProblem_ <- R6::R6Class(
         self$polished_weights <- NULL
         private$converged_run <- private$iterations_run <- private$final_loss <- private$weights_list <- list()
         private$sinkhorn_floor_run <- list()
+        private$sinkhorn_evals_run <- list()
         prob_names <- ls(private$problems)
         # Preserve original supports and masses before any optimization mutates them.
         private$rbf_prepared <- NULL
@@ -1737,6 +1738,7 @@ OTProblem_ <- R6::R6Class(
         ) |>
           setNames(as.character(private$penalty_list$lambda))
         private$sinkhorn_floor_run <- private$converged_run
+        private$sinkhorn_evals_run <- private$converged_run
 
         # optimize over lambda values
         private$reason_run <- vector(
@@ -2191,6 +2193,11 @@ OTProblem_ <- R6::R6Class(
       #' \item `sinkhorn_floor_hit` Per-lambda and per-delta: whether the last
       #' Sinkhorn solve of the fit asked for a tolerance below the dtype's rounding
       #' floor and stopped at the floor (counted as converged).
+      #' \item `sinkhorn_evals` Per-lambda and per-delta: the number of Sinkhorn
+      #' solves, `c(fit = , polish = )`. `fit` counts solves on the fit's OT
+      #' objects, including the evaluation after a polish; `polish` counts solves
+      #' on the polish's float64 copy. The fixed-point solver's forward passes are
+      #' not Sinkhorn solves and are not counted. `lambda = 0` records zeros.
       #' \item `reason` Per-lambda and per-delta outcome message: `ok`, `niter`,
       #' `gap above tolerance`, `gap unavailable`, `polish error: <msg>`, or
       #' `error: <msg>`.}
@@ -2229,6 +2236,7 @@ OTProblem_ <- R6::R6Class(
           reason = private$reason_run,
           converged = private$converged_run,
           sinkhorn_floor_hit = private$sinkhorn_floor_run,
+          sinkhorn_evals = private$sinkhorn_evals_run,
           polish = private$polish_info
         ))
       }
@@ -2261,6 +2269,7 @@ OTProblem_ <- R6::R6Class(
       args_set = "logical",
       converged_run = "list",
       sinkhorn_floor_run = list(),
+      sinkhorn_evals_run = list(),
       final_loss = "list",
       iterations_run = "list",
       lbfgs_reset = 0L,
@@ -3182,6 +3191,19 @@ OTProblem_ <- R6::R6Class(
         reason_delta <- setNames(rep("gap unavailable", n_delta), names_delta)
         converged_delta <- vector("logical", n_delta) |> setNames(names_delta)
         floor_delta <- vector("logical", n_delta) |> setNames(names_delta)
+        evals_delta <- vector("list", n_delta) |> setNames(names_delta)
+        # Sinkhorn solves so far on the main OT objects and on the polish twin
+        fit_calls <- function() {
+          sum(vapply(
+            ls(private$ot_objects),
+            function(k) as.numeric(private$ot_objects[[k]]$sinkhorn_calls),
+            numeric(1)
+          ))
+        }
+        polish_calls <- function() {
+          twin <- private$polish_cache$twin
+          if (is.null(twin)) 0 else as.numeric(twin$sinkhorn_calls)
+        }
 
         # run loop over delta values
         for (d_index in seq_along(private$penalty_list$delta)) {
@@ -3191,8 +3213,14 @@ OTProblem_ <- R6::R6Class(
 
           # run inner loop that actually optimizes
           phase_start <- private$parameters_get_set(clone = TRUE)
+          fit_start <- fit_calls()
+          polish_start <- polish_calls()
           res <- private$optimization_loop(niter, tol)
           res <- private$polish_result(res, tol, d)
+          evals_delta[[paste(d)]] <- c(
+            fit = fit_calls() - fit_start,
+            polish = polish_calls() - polish_start
+          )
 
           # copy estimated weights to weights_delta holder
           weights_delta[[paste(d)]] <- private$parameters_get_set(clone = TRUE)
@@ -3249,6 +3277,7 @@ OTProblem_ <- R6::R6Class(
           reason = reason_delta,
           converged = converged_delta,
           sinkhorn_floor_hit = floor_delta,
+          sinkhorn_evals = evals_delta,
           weights = weights_delta,
           states = states_delta
         ))
@@ -3289,6 +3318,7 @@ OTProblem_ <- R6::R6Class(
           private$reason_run[[l_index]] <- res$reason
           private$converged_run[[l_index]] <- res$converged
           private$sinkhorn_floor_run[[l_index]] <- res$sinkhorn_floor_hit
+          private$sinkhorn_evals_run[[l_index]] <- res$sinkhorn_evals
         }
       },
 
@@ -3372,6 +3402,10 @@ OTProblem_ <- R6::R6Class(
         )
         private$sinkhorn_floor_run[[l_index]] <- stats::setNames(
           rep(FALSE, n_delta),
+          names_delta
+        )
+        private$sinkhorn_evals_run[[l_index]] <- stats::setNames(
+          rep(list(c(fit = 0, polish = 0)), n_delta),
           names_delta
         )
         invisible(NULL)

@@ -18,6 +18,8 @@ OT <- R6::R6Class(
     tensorized = "logical",
     sinkhorn_converged = "logical",
     sinkhorn_floor_hit = "logical",
+    # number of Sinkhorn solves run on this object (one per public solve call)
+    sinkhorn_calls = 0L,
     initialize = function(
       x,
       y,
@@ -526,8 +528,10 @@ OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
   return(invisible(self))
 })
 
-# public convergence and floor flags from the last solves; a reused g_yy keeps its own
+# public convergence and floor flags from the last solves; a reused g_yy keeps its own.
+# Called once per public solve, so it also counts solves.
 OT$set("private", "sinkhorn_flags", function() {
+  self$sinkhorn_calls <- self$sinkhorn_calls + 1L
   self$sinkhorn_converged <- isTRUE(private$xy_converged) &&
     (!self$debias ||
       (isTRUE(private$xx_converged$x) && isTRUE(private$xx_converged$y)))
