@@ -953,7 +953,7 @@ OT$set("private", "kernel_crossprod", function(idx) {
   for (lo in seq.int(1L, self$m, by = 512L)) {
     j <- lo:min(self$m, lo + 511L)
     K <- as_cpu_double_tensor(private$kernel("xy", idx, j))
-    R <- R + (K * b[j]$view(c(1L, -1L)))$matmul(K$t())
+    R$addmm_(K * b[j]$view(c(1L, -1L)), K$t())
   }
   R
 })

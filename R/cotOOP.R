@@ -3129,6 +3129,10 @@ OTProblem_ <- R6::R6Class(
         if (inherits(result, "error")) {
           return(phase1("error", conditionMessage(result)))
         }
+        # a skipped polish left the weights alone; judge them on phase 1's test
+        if (!result$changed && startsWith(result$status, "skipped")) {
+          return(phase1(result$status))
+        }
         if (result$changed) {
           # warm start in model dtype; return float64 weights
           torch::with_no_grad({
@@ -7065,7 +7069,8 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
         # hand off early only when the polish will run
         use_handoff <- private$polish_handoff > 1 &&
           private$polish_method == "auto" &&
-          isTRUE(private$polish_eligible())
+          isTRUE(private$polish_eligible()) &&
+          self$ot$n <= cot_polish_ctl$max_free
         handed_off <- FALSE
         check <- function(iter) {
           cert <- private$fp_checkpoint(res$w2)

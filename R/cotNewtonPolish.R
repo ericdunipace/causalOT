@@ -6,7 +6,7 @@ cot_polish_ctl <- list(
   tol = 1e-8,
   sinkhorn_tol = 1e-13,
   sinkhorn_niter = 10000L,
-  max_free = 2000L, # also the largest source sample a COT fit polishes
+  max_free = 3500L, # largest free set polished; larger sources skip the fixed-point handoff
   armijo = 1e-4,
   alpha_min = 1e-8,
   zero_tol = 1e-12,
