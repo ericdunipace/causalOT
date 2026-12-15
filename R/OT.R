@@ -473,9 +473,6 @@ cost_requires_grad <- function(C) {
 
 sinkhorn_ratio <- TRUE
 
-# Online solves use the stabilized online kernels (Phase 2b); FALSE falls back to today's online ratio pass.
-sinkhorn_online_kernel <- TRUE
-
 # Rounding floor of the stabilized kernel sweeps, as a multiple of sqrt(n) * u.
 # The bench problem plateaus at about 1.1 * sqrt(n) * u (dev/sinkhorn_speedup_plan.md).
 sinkhorn_floor_factor <- 8
@@ -686,64 +683,17 @@ OT$set(
       }
       converged <- FALSE
       floor_hit <- FALSE
-      if (self$tensorized && sinkhorn_ratio) {
+      if (self$tensorized || !identical(C_xx$algorithm, "user")) {
         overflow <- sinkhorn_precision(self$dtype, a_log$numel())
-        out <- sinkhorn_compiled()$sinkhorn_xx_kernel(
-          C_xx$data,
-          a_log,
-          a,
-          f_xx,
-          torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-          torch::jit_scalar(eps),
-          torch::jit_scalar(max(tol, overflow$floor)),
-          torch::jit_scalar(sinkhorn_anderson_m_xx),
-          torch::jit_scalar(overflow$T_abs),
-          torch::jit_scalar(overflow$s_tiny),
-          torch::jit_scalar(overflow$ridge)
-        )
-        f_xx <- out$f
-        iterations <- out$iterations$item()
-        converged <- as.logical(out$converged$item())
-        floor_hit <- converged && tol < overflow$floor
-      } else if (!self$tensorized && !identical(C_xx$algorithm, "user") && sinkhorn_ratio && sinkhorn_online_kernel) {
-        x <- C_xx$data$x$detach()
-        overflow <- sinkhorn_precision(self$dtype, a_log$numel())
-        out <- sinkhorn_compiled()$sinkhorn_xx_online_kernel(
-          x, a_log, a, f_xx,
-          torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-          torch::jit_scalar(eps),
-          torch::jit_scalar(max(tol, overflow$floor)),
-          torch::jit_scalar(sinkhorn_anderson_m_xx),
-          torch::jit_scalar(as.numeric(C_xx$p)),
-          torch::jit_scalar(online_rows(x, nrow(x))),
-          torch::jit_scalar(overflow$T_abs),
-          torch::jit_scalar(overflow$s_tiny),
-          torch::jit_scalar(overflow$ridge)
-        )
-        f_xx <- out$f
-        iterations <- out$iterations$item()
-        converged <- as.logical(out$converged$item())
-        floor_hit <- converged && tol < overflow$floor
-      } else if (self$tensorized) {
-        out <- sinkhorn_compiled()$sinkhorn_xx(
-          C_xx$data,
-          a_log,
-          a,
-          f_xx,
-          torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-          torch::jit_scalar(eps),
-          torch::jit_scalar(tol),
-          torch::jit_scalar(sinkhorn_anderson_m_xx),
-          torch::jit_scalar(2),
-          torch::jit_scalar(0L),
-          torch::jit_scalar(FALSE),
-          torch::jit_scalar(sinkhorn_ratio)
-        )
-        f_xx <- out$f
-        iterations <- out$iterations$item()
-        converged <- as.logical(out$converged$item())
-      } else if (!identical(C_xx$algorithm, "user")) {
-        x <- C_xx$data$x$detach()
+        if (self$tensorized) {
+          x <- C_xx$data
+          p <- 2
+          rows <- 0L
+        } else {
+          x <- C_xx$data$x$detach()
+          p <- as.numeric(C_xx$p)
+          rows <- online_rows(x, nrow(x))
+        }
         out <- sinkhorn_compiled()$sinkhorn_xx(
           x,
           a_log,
@@ -751,16 +701,20 @@ OT$set(
           f_xx,
           torch::torch_tensor(epsilons, dtype = torch::torch_double()),
           torch::jit_scalar(eps),
-          torch::jit_scalar(tol),
+          torch::jit_scalar(max(tol, overflow$floor)),
           torch::jit_scalar(sinkhorn_anderson_m_xx),
-          torch::jit_scalar(as.numeric(C_xx$p)),
-          torch::jit_scalar(online_rows(x, nrow(x))),
-          torch::jit_scalar(TRUE),
+          torch::jit_scalar(p),
+          torch::jit_scalar(rows),
+          torch::jit_scalar(overflow$T_abs),
+          torch::jit_scalar(overflow$s_tiny),
+          torch::jit_scalar(overflow$ridge),
+          torch::jit_scalar(!self$tensorized),
           torch::jit_scalar(sinkhorn_ratio)
         )
         f_xx <- out$f
         iterations <- out$iterations$item()
         converged <- as.logical(out$converged$item())
+        floor_hit <- converged && tol < overflow$floor
       } else {
         iterations <- 0L
         for (e in epsilons) {
@@ -822,75 +776,21 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
     }
     converged <- FALSE
     floor_hit <- FALSE
-    if (self$tensorized && sinkhorn_ratio) {
+    if (self$tensorized || !identical(C_xy$algorithm, "user")) {
       overflow <- sinkhorn_precision(self$dtype, max(a_log$numel(), b_log$numel()))
-      out <- sinkhorn_compiled()$sinkhorn_xy_kernel(
-        C_xy$data,
-        a_log,
-        b_log,
-        a,
-        b,
-        f_xy,
-        g_yx,
-        torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-        torch::jit_scalar(eps),
-        torch::jit_scalar(max(tol, overflow$floor)),
-        torch::jit_scalar(sinkhorn_anderson_m_xy),
-        torch::jit_scalar(overflow$T_abs),
-        torch::jit_scalar(overflow$s_tiny),
-        torch::jit_scalar(overflow$ridge)
-      )
-      f_xy <- out$f
-      g_yx <- out$g
-      converged <- as.logical(out$converged$item())
-      floor_hit <- converged && tol < overflow$floor
-    } else if (self$tensorized) {
-      out <- sinkhorn_compiled()$sinkhorn_xy(
-        C_xy$data,
-        C_yx$data,
-        a_log,
-        b_log,
-        a,
-        b,
-        f_xy,
-        g_yx,
-        torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-        torch::jit_scalar(eps),
-        torch::jit_scalar(tol),
-        torch::jit_scalar(sinkhorn_anderson_m_xy),
-        torch::jit_scalar(2),
-        torch::jit_scalar(0L),
-        torch::jit_scalar(0L),
-        torch::jit_scalar(FALSE),
-        torch::jit_scalar(sinkhorn_ratio)
-      )
-      f_xy <- out$f
-      g_yx <- out$g
-      converged <- as.logical(out$converged$item())
-    } else if (!self$tensorized && !identical(C_xy$algorithm, "user") && sinkhorn_ratio && sinkhorn_online_kernel) {
-      x <- C_xy$data$x$detach()
-      y <- C_xy$data$y$detach()
-      overflow <- sinkhorn_precision(self$dtype, max(a_log$numel(), b_log$numel()))
-      out <- sinkhorn_compiled()$sinkhorn_xy_online_kernel(
-        x, y, a_log, b_log, a, b, f_xy, g_yx,
-        torch::torch_tensor(epsilons, dtype = torch::torch_double()),
-        torch::jit_scalar(eps),
-        torch::jit_scalar(max(tol, overflow$floor)),
-        torch::jit_scalar(sinkhorn_anderson_m_xy),
-        torch::jit_scalar(as.numeric(C_xy$p)),
-        torch::jit_scalar(online_rows(x, nrow(y))),
-        torch::jit_scalar(online_rows(y, nrow(x))),
-        torch::jit_scalar(overflow$T_abs),
-        torch::jit_scalar(overflow$s_tiny),
-        torch::jit_scalar(overflow$ridge)
-      )
-      f_xy <- out$f
-      g_yx <- out$g
-      converged <- as.logical(out$converged$item())
-      floor_hit <- converged && tol < overflow$floor
-    } else if (!identical(C_xy$algorithm, "user")) {
-      x <- C_xy$data$x$detach()
-      y <- C_xy$data$y$detach()
+      if (self$tensorized) {
+        x <- C_xy$data
+        y <- C_xy$data
+        p <- 2
+        rows_x <- 0L
+        rows_y <- 0L
+      } else {
+        x <- C_xy$data$x$detach()
+        y <- C_xy$data$y$detach()
+        p <- as.numeric(C_xy$p)
+        rows_x <- online_rows(x, nrow(y))
+        rows_y <- online_rows(y, nrow(x))
+      }
       out <- sinkhorn_compiled()$sinkhorn_xy(
         x,
         y,
@@ -902,17 +802,21 @@ OT$set("private", "sinkhorn_loop", function(niter, tol) {
         g_yx,
         torch::torch_tensor(epsilons, dtype = torch::torch_double()),
         torch::jit_scalar(eps),
-        torch::jit_scalar(tol),
+        torch::jit_scalar(max(tol, overflow$floor)),
         torch::jit_scalar(sinkhorn_anderson_m_xy),
-        torch::jit_scalar(as.numeric(C_xy$p)),
-        torch::jit_scalar(online_rows(x, nrow(y))),
-        torch::jit_scalar(online_rows(y, nrow(x))),
-        torch::jit_scalar(TRUE),
+        torch::jit_scalar(p),
+        torch::jit_scalar(rows_x),
+        torch::jit_scalar(rows_y),
+        torch::jit_scalar(overflow$T_abs),
+        torch::jit_scalar(overflow$s_tiny),
+        torch::jit_scalar(overflow$ridge),
+        torch::jit_scalar(!self$tensorized),
         torch::jit_scalar(sinkhorn_ratio)
       )
       f_xy <- out$f
       g_yx <- out$g
       converged <- as.logical(out$converged$item())
+      floor_hit <- converged && tol < overflow$floor
     } else {
       for (e in epsilons) {
         g_yx <- softmin(torch::jit_scalar(e), C_yx, f_xy, a_log) # OT(b,a)
