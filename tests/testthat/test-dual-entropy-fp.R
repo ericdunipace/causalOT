@@ -298,7 +298,7 @@ testthat::test_that("an iteration error restores phase_start before the next lam
 
 testthat::test_that("native three-lambda paths agree with cold fits at the default and a partial mix", {
   testthat::skip_if_not(torch::torch_is_installed())
-  testthat::expect_equal(causalOT:::cotDualEntropyFixedPointTrain$private_fields$warm_start_mix, 1)
+  testthat::expect_equal(causalOT:::cotDualEntropyFixedPointTrain$private_fields$warm_start_mix, .5)
   x <- matrix(c(0, 1, 2), ncol = 1)
   # a 1e-3 mix lost the middle point on this path
   y <- matrix(c(.2, 1.8), ncol = 1)

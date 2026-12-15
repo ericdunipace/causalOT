@@ -6791,7 +6791,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
       anderson_m = 5L,
       check_every = 50L,
       fixed_point_lambda_order = c("ascending", "descending"),
-      fixed_point_warm_start_mix = 1
+      fixed_point_warm_start_mix = 0.5
     ) {
       stopifnot(
         "fixed_point_eta must be finite and positive" = length(
@@ -6876,7 +6876,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
     anderson_m = 5L,
     check_every = 50L,
     lambda_order = "ascending",
-    warm_start_mix = 1,
+    warm_start_mix = 0.5,
     pending_weights = NULL,
     accepted_weights = NULL,
     fp_iteration = 0L,
