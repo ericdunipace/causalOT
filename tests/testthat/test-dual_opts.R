@@ -27,7 +27,7 @@ testthat::test_that("test forward functions", {
     y = z,
     debias = TRUE,
     tensorized = "tensorized",
-    penalty = 10
+    epsilon = 10
   )
 
   C_xy <- ot_tens$C_xy$data
@@ -35,7 +35,7 @@ testthat::test_that("test forward functions", {
 
   a_log <- causalOT:::log_weights(ot_tens$a)
   b_log <- causalOT:::log_weights(ot_tens$b)
-  lambda <- ot_tens$penalty
+  lambda <- ot_tens$epsilon
   delta <- 0.01
 
   dual_forwards <- torch::jit_compile(causalOT:::dual_forward_code_tensorized)
@@ -194,7 +194,7 @@ testthat::test_that("test forward functions", {
     y = z,
     debias = TRUE,
     tensorized = "online",
-    penalty = 10
+    epsilon = 10
   )
 
   C_xy <- ot_online$C_xy
@@ -300,7 +300,7 @@ testthat::test_that("dual nn modules work as expected", {
     y = z,
     debias = TRUE,
     tensorized = "tensorized",
-    penalty = 10
+    epsilon = 10
   )
 
   C_xy <- ot_tens$C_xy
@@ -308,7 +308,7 @@ testthat::test_that("dual nn modules work as expected", {
 
   a_log <- causalOT:::log_weights(ot_tens$a)
   b_log <- causalOT:::log_weights(ot_tens$b)
-  lambda <- ot_tens$penalty
+  lambda <- ot_tens$epsilon
   delta <- 0.01
 
   dual_forwards <- torch::jit_compile(causalOT:::dual_forward_code_tensorized)
@@ -420,7 +420,7 @@ testthat::test_that("dual nn modules work as expected", {
     y = z,
     debias = TRUE,
     tensorized = "online",
-    penalty = 10
+    epsilon = 10
   )
 
   C_xy <- ot_online$C_xy

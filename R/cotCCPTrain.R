@@ -141,7 +141,7 @@ cotCCPTrain <- R6::R6Class(
       }
       private$ccp_ot_name <- ot_name
       private$ccp_adapt_address <- problem[[which(adapt == "weights")]]
-      lambda <- private$ot_objects[[ot_name]]$penalty
+      lambda <- private$ot_objects[[ot_name]]$epsilon
       if (!is.numeric(private$ccp_tau_factor)) {
         private$ccp_tau_factor <- 0.1
       }

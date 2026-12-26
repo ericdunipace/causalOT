@@ -1,7 +1,7 @@
 vcov_test_ot <- function(x, y, a = NULL, b = NULL, debias = TRUE,
                          dtype = torch::torch_double(), tol = 1e-7) {
   ot <- causalOT:::OT$new(
-    x = x, y = y, a = a, b = b, penalty = 1, cost = NULL, p = 2,
+    x = x, y = y, a = a, b = b, epsilon = 1, cost = NULL, p = 2,
     debias = debias, tensorized = "tensorized", diameter = NULL,
     dtype = dtype
   )
@@ -29,7 +29,7 @@ expect_valid_vcov <- function(V, dim) {
 #   [A_P  I  ] [dg] = -eps [Z_x]   Z_x(y) = (1/n) sum_i xi(X_i, y) - E xi(X, y)
 # with g normalised so that Q(g) = 0 and Z_x, Z_y independent.
 gln_vcov <- function(ot) {
-  eps <- ot$penalty
+  eps <- ot$epsilon
   a <- as.numeric(ot$a)
   b <- as.numeric(ot$b)
   n <- length(a)

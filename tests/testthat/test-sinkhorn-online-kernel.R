@@ -7,9 +7,9 @@ testthat::test_that("online kernel sinkhorn matches the tensorized kernel", {
   x <- matrix(stats::rnorm(n * d), n, d)
   y <- matrix(stats::rnorm(m * d), m, d)
 
-  ot_t <- causalOT:::OT$new(x = x, y = y, penalty = 0.5, cost = NULL, p = 2,
+  ot_t <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5, cost = NULL, p = 2,
                             debias = TRUE, tensorized = "tensorized", diameter = NULL)
-  ot_o <- causalOT:::OT$new(x = x, y = y, penalty = 0.5, cost = NULL, p = 2,
+  ot_o <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5, cost = NULL, p = 2,
                             debias = TRUE, tensorized = "online", diameter = NULL)
   ot_t$sinkhorn_opt(niter = 1000, tol = 1e-12)
   ot_o$sinkhorn_opt(niter = 1000, tol = 1e-12)
@@ -32,7 +32,7 @@ testthat::test_that("online kernel sinkhorn below the floor stops at the floor a
   x <- matrix(stats::rnorm(n * d), n, d)
   y <- matrix(stats::rnorm(m * d), m, d)
 
-  ot <- causalOT:::OT$new(x = x, y = y, penalty = 0.5, cost = NULL, p = 2,
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5, cost = NULL, p = 2,
                           debias = TRUE, tensorized = "online", diameter = NULL)
   ot$sinkhorn_opt(niter = 1000, tol = 1e-17)
 

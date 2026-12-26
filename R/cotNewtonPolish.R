@@ -21,7 +21,7 @@ cot_polish_twin <- function(ot, x, y) {
     y = as_cpu_double_tensor(y),
     a = renormalize(as_cpu_double_tensor(ot$a)),
     b = b,
-    penalty = ot$penalty,
+    epsilon = ot$epsilon,
     # the default cost must stay NULL or OT treats it as user-supplied
     cost_function = if (identical(ot$C_xy$algorithm, "user")) ot$C_xy$fun,
     p = ot$C_xy$p,
@@ -35,7 +35,7 @@ cot_polish_twin <- function(ot, x, y) {
 
 
 cot_polish_eval <- function(twin, w, ctl = cot_polish_ctl) {
-  lambda <- as.numeric(twin$penalty)
+  lambda <- as.numeric(twin$epsilon)
   twin$a <- as_cpu_double_tensor(w)
   # sinkhorn tolerances are relative to epsilon
   twin$sinkhorn_opt(
@@ -191,7 +191,7 @@ cot_newton_polish <- function(twin, ctl = cot_polish_ctl) {
     stop("Polish requires probability weights")
   }
   a <- a / sum(a)
-  lambda <- as.numeric(twin$penalty)
+  lambda <- as.numeric(twin$epsilon)
   scale <- cot_conv_scale(twin)
 
   # Loss resolution

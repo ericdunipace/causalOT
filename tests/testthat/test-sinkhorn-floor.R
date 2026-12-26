@@ -7,7 +7,7 @@ testthat::test_that("tensorized sinkhorn reaches tol 1e-12 without hitting the f
   x <- matrix(stats::rnorm(n * d), n, d)
   y <- matrix(stats::rnorm(m * d), m, d)
 
-  ot <- causalOT:::OT$new(x = x, y = y, penalty = 0.5,
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5,
                           cost = NULL, p = 2, debias = TRUE, tensorized = "tensorized",
                           diameter = NULL)
   ot$sinkhorn_opt(niter = 1000, tol = 1e-12)
@@ -17,7 +17,7 @@ testthat::test_that("tensorized sinkhorn reaches tol 1e-12 without hitting the f
 
   # the row marginal error of the returned pair is the last sweep's change
   pot <- ot$potentials
-  eps <- as.numeric(ot$penalty)
+  eps <- as.numeric(ot$epsilon)
   a <- rep(1 / n, n)
   b <- rep(1 / m, m)
   C <- as.matrix(ot$C_xy$data)
@@ -35,7 +35,7 @@ testthat::test_that("tensorized sinkhorn below the floor stops at the floor as c
   x <- matrix(stats::rnorm(n * d), n, d)
   y <- matrix(stats::rnorm(m * d), m, d)
 
-  ot <- causalOT:::OT$new(x = x, y = y, penalty = 0.5,
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5,
                           cost = NULL, p = 2, debias = TRUE, tensorized = "tensorized",
                           diameter = NULL)
   # a floor that is not reached would run to niter and report not converged
@@ -55,7 +55,7 @@ testthat::test_that("sinkhorn floor flag resets on the next solve", {
   y <- matrix(stats::rnorm(m * d), m, d)
 
   # debias = FALSE: a cached g_yy keeps the flag of the solve that produced it
-  ot <- causalOT:::OT$new(x = x, y = y, penalty = 0.5,
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5,
                           cost = NULL, p = 2, debias = FALSE, tensorized = "tensorized",
                           diameter = NULL)
   ot$sinkhorn_opt(niter = 1000, tol = 1e-17)
@@ -75,7 +75,7 @@ testthat::test_that("cached g_yy is reused only when solved at a tol no looser t
   x <- matrix(stats::rnorm(n * d), n, d)
   y <- matrix(stats::rnorm(m * d), m, d)
 
-  ot <- causalOT:::OT$new(x = x, y = y, penalty = 0.5,
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5,
                           cost = NULL, p = 2, debias = TRUE, tensorized = "tensorized",
                           diameter = NULL)
   ot$sinkhorn_opt(niter = 1000, tol = 1e-2)
@@ -86,7 +86,7 @@ testthat::test_that("cached g_yy is reused only when solved at a tol no looser t
   g_tight <- ot$potentials$g_yy$clone()
   testthat::expect_false(torch::torch_equal(g_loose, g_tight))
 
-  ref <- causalOT:::OT$new(x = x, y = y, penalty = 0.5,
+  ref <- causalOT:::OT$new(x = x, y = y, epsilon = 0.5,
                            cost = NULL, p = 2, debias = TRUE, tensorized = "tensorized",
                            diameter = NULL)
   ref$sinkhorn_opt(niter = 1000, tol = 1e-12)

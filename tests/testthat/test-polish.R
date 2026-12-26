@@ -25,7 +25,7 @@ polish_twin <- function(f, a = f$a, mode = 'tensorized') {
     y = f$y,
     a = a,
     b = f$b,
-    penalty = f$lambda,
+    epsilon = f$lambda,
     p = 2,
     debias = TRUE,
     tensorized = mode,
@@ -418,7 +418,7 @@ test_that('numerical failures store NA, are excluded from selection, and all-fai
   original <- p$optimization_loop
   replace_private(p, 'optimization_loop', function(niter, tol) {
     result <- original(niter, tol)
-    if (p$ot_objects[[ls(p$ot_objects)[[1L]]]]$penalty == 4) {
+    if (p$ot_objects[[ls(p$ot_objects)[[1L]]]]$epsilon == 4) {
       torch::with_no_grad(
         for (k in ls(p$parameters)) {
           p$parameters[[k]]$fill_(NaN)
@@ -465,7 +465,7 @@ test_that('unpolished selection warns only when phase 1 ran out of iterations', 
   cot <- fit_cot('none', lambda = c(4, 2))
   p <- fit_private(cot)
   replace_private(p, 'optimization_loop', function(niter, tol) {
-    lambda <- p$ot_objects[[ls(p$ot_objects)[[1L]]]]$penalty
+    lambda <- p$ot_objects[[ls(p$ot_objects)[[1L]]]]$epsilon
     fake_phase1(loss = 0, fw_gap = if (lambda == 4) .1 else 0)
   })
   cot$solve()
@@ -490,7 +490,7 @@ test_that('unpolished selection warns only when phase 1 ran out of iterations', 
   cot <- fit_cot('none', lambda = c(4, 2))
   p <- fit_private(cot)
   replace_private(p, 'optimization_loop', function(niter, tol) {
-    lambda <- p$ot_objects[[ls(p$ot_objects)[[1L]]]]$penalty
+    lambda <- p$ot_objects[[ls(p$ot_objects)[[1L]]]]$epsilon
     fake_phase1(loss = 0, fw_gap = .1, stopped_by_rule = lambda != 4)
   })
   cot$solve()

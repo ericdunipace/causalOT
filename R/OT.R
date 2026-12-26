@@ -9,7 +9,7 @@ OT <- R6::R6Class(
     C_yy = "cost",
     n = "integer",
     m = "integer",
-    penalty = "torch_tensor",
+    epsilon = "torch_tensor",
     softmin = "function",
     debias = "logical",
     device = "torch_device",
@@ -25,7 +25,7 @@ OT <- R6::R6Class(
       y,
       a = NULL,
       b = NULL,
-      penalty,
+      epsilon,
       cost_function = NULL,
       p = 2,
       debias = TRUE,
@@ -36,11 +36,11 @@ OT <- R6::R6Class(
     ) {
       # browser()
       if (
-        missing(penalty) || is.null(penalty) || is.na(penalty) || penalty < 0
+        missing(epsilon) || is.null(epsilon) || is.na(epsilon) || epsilon < 0
       ) {
-        stop("Must specify a penalty > 0!")
+        stop("Must specify an epsilon > 0!")
       } else {
-        penalty <- as.double(penalty)
+        epsilon <- as.double(epsilon)
       }
 
       # check if should run online version in keops
@@ -168,7 +168,7 @@ OT <- R6::R6Class(
       self$m <- length(b)
       private$a_log <- a_log
       private$b_log <- b_log
-      self$penalty <- as.double(penalty)
+      self$epsilon <- as.double(epsilon)
       self$softmin <- softmin
       self$diameter <- diameter
       self$debias <- debias
@@ -233,7 +233,7 @@ OT <- R6::R6Class(
         pot <- c(pot, list(f_xx = f_xx, g_yy = g_yy))
       }
       private$pot <- pot
-      private$pot_eps <- as.numeric(self$penalty)
+      private$pot_eps <- as.numeric(self$epsilon)
       private$g_yy_key <- NULL
       return(invisible(self))
     },
@@ -496,7 +496,7 @@ sinkhorn_anderson_m_xx <- 3L
 
 
 OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
-  if (is.finite(self$penalty)) {
+  if (is.finite(self$epsilon)) {
     fg_list <- private$sinkhorn_loop(niter, tol)
 
     if (self$debias) {
@@ -546,7 +546,7 @@ OT$set("private", "g_yy_inputs", function(tol) {
   list(
     b = private$b_$detach()$clone(),
     C = self$C_yy$data,
-    eps = as.numeric(self$penalty),
+    eps = as.numeric(self$epsilon),
     tol = tol
   )
 })
@@ -561,7 +561,7 @@ OT$set("private", "g_yy_current", function(tol) {
   }
   key$tol <= tol &&
     identical(key$C, self$C_yy$data) &&
-    identical(key$eps, as.numeric(self$penalty)) &&
+    identical(key$eps, as.numeric(self$epsilon)) &&
     torch::torch_equal(key$b, private$b_$detach())
 })
 # only update non-g_yy potentials
@@ -624,7 +624,7 @@ OT$set("public", "sinkhorn_ccp_eval", function(niter = 1e3, tol = 1e-7) {
 
 
 OT$set("public", "sinkhorn_smc", function(niter = 1e3, tol = 1e-7) {
-  if (is.finite(self$penalty)) {
+  if (is.finite(self$epsilon)) {
     fg_list <- private$sinkhorn_loop(niter, tol)
 
     if (self$debias) {
@@ -666,7 +666,7 @@ OT$set(
       a_log <- private$b_log$detach()
       a <- a_log$exp()
     }
-    eps <- as.numeric(self$penalty)
+    eps <- as.numeric(self$epsilon)
     softmin <- self$softmin
     warm <- sinkhorn_usable(f_xx)
     epsilons <- epsilon_trajectory(
@@ -749,7 +749,7 @@ OT$set(
 )
 
 OT$set("private", "sinkhorn_loop", function(niter, tol) {
-  eps <- as.numeric(self$penalty)
+  eps <- as.numeric(self$epsilon)
   softmin <- self$softmin
   a <- private$a_$detach()
   b <- private$b_$detach()
@@ -860,7 +860,7 @@ OT$set("public", "primal", function(problem = c("xy", "xx", "yy")) {
     stop("Must have debiased OT problems for these quantities")
   }
 
-  eps <- self$penalty
+  eps <- self$epsilon
   a_log <- private$a_log
   b_log <- private$b_log
   n <- self$n
@@ -939,7 +939,7 @@ OT$set(
     f <- parts$f[idx1]$view(c(-1L, 1L))
     g <- parts$g[idx2]$view(c(1L, -1L))
     (f + g)$sub_(cost_block(parts$C, idx1, idx2))$div_(as.numeric(
-      self$penalty
+      self$epsilon
     ))$exp_()
   }
 )
@@ -984,7 +984,7 @@ OT$set(
     m <- length(index_b)
 
     l_b <- private$b_log$detach()[index_b, drop = FALSE]
-    eps <- self$penalty
+    eps <- self$epsilon
 
     if (self$tensorized) {
       # if(!debias) {
@@ -1248,7 +1248,7 @@ OT$set("public", "hessian_weights", function(index = seq_len(self$n)) {
     Kxx <- as_cpu_double_tensor(private$kernel("xx", index, index))
     H <- H + torch::linalg_solve(I + Kxx * av, Kxx)
   }
-  H <- H * as.numeric(self$penalty)
+  H <- H * as.numeric(self$epsilon)
   (H + H$t()) / 2
 })
 
@@ -1309,7 +1309,7 @@ sinkhorn_loss <- function(OT) {
   }
   linear_terms <- sinkhorn_dist(OT)
 
-  eps <- OT$penalty
+  eps <- OT$epsilon
   C_xy <- OT$C_xy
   pot <- OT$potentials
   f_xy <- pot$f_xy
@@ -1422,7 +1422,7 @@ cot_conv_scale <- function(ot) {
   if (length(diameter) == 1L && is.finite(diameter) && diameter > 0) {
     return(diameter)
   }
-  max(as.numeric(ot$penalty), .Machine$double.eps)
+  max(as.numeric(ot$epsilon), .Machine$double.eps)
 }
 
 # check final fit convergence
@@ -1722,7 +1722,7 @@ transportationMatrix <- function(
       y = y,
       a = cw@w0,
       b = b,
-      penalty = lambda,
+      epsilon = lambda,
       cost = cost,
       p = p,
       debias = debias,
@@ -1734,7 +1734,7 @@ transportationMatrix <- function(
       y = y,
       a = cw@w1,
       b = b,
-      penalty = lambda,
+      epsilon = lambda,
       cost = cost,
       p = p,
       debias = debias,
@@ -1839,7 +1839,7 @@ transportationMatrix <- function(
       y = y,
       a = a,
       b = b,
-      penalty = lambda,
+      epsilon = lambda,
       cost = cost,
       p = p,
       debias = debias,
@@ -1895,7 +1895,7 @@ transportationMatrix <- function(
 
 # function to handle special cases
 loss_select <- function(ot, niter, tol) {
-  lambda <- ot$penalty
+  lambda <- ot$epsilon
   if (is.finite(lambda)) {
     ot$sinkhorn_opt(niter, tol)
     return(sinkhorn_dist(ot))
@@ -2011,7 +2011,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = a0_init,
       b = b,
-      penalty = penalty,
+      epsilon = penalty,
       cost = cost,
       p = p,
       debias = debias,
@@ -2023,7 +2023,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = a1_init,
       b = b,
-      penalty = penalty,
+      epsilon = penalty,
       cost = cost,
       p = p,
       debias = debias,
@@ -2036,7 +2036,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = renormalize(cw@w0),
       b = b,
-      penalty = penalty,
+      epsilon = penalty,
       cost = cost,
       p = p,
       debias = debias,
@@ -2048,7 +2048,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = renormalize(cw@w1),
       b = b,
-      penalty = penalty,
+      epsilon = penalty,
       cost = cost,
       p = p,
       debias = debias,
@@ -2082,7 +2082,7 @@ ot_distance.causalWeights <- function(
     y = x1,
     a = a_init,
     b = b_init,
-    penalty = penalty,
+    epsilon = penalty,
     cost = cost,
     p = p,
     debias = debias,
@@ -2095,7 +2095,7 @@ ot_distance.causalWeights <- function(
     y = x1,
     a = renormalize(cw@w0),
     b = renormalize(cw@w1),
-    penalty = penalty,
+    epsilon = penalty,
     cost = cost,
     p = p,
     debias = debias,
@@ -2128,7 +2128,7 @@ ot_dist_default <- function(
     y = x2,
     a = a,
     b = b,
-    penalty = penalty,
+    epsilon = penalty,
     cost = cost,
     p = p,
     debias = debias,

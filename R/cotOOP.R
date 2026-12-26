@@ -888,7 +888,7 @@ Measure <- function(
 #' @param ot an OT object
 #' @keywords internal
 oop_loss_select <- function(ot) {
-  lambda <- ot$penalty
+  lambda <- ot$epsilon
   if (is.finite(lambda)) {
     return(sinkhorn_dist(ot))
   } else if (is.infinite(lambda)) {
@@ -1477,7 +1477,7 @@ OTProblem_ <- R6::R6Class(
             y = measure_2$x$detach(),
             a = measure_1$weights$detach(),
             b = measure_2$weights$detach(),
-            penalty = 10.0,
+            epsilon = 10.0,
             cost_function = cost.function,
             p = p,
             debias = debias,
@@ -1546,7 +1546,7 @@ OTProblem_ <- R6::R6Class(
         stopifnot("'ot_niter' must be > 0" = private$ot_niter > 0)
         stopifnot("'ot_tol' must be > 0" = private$ot_tol > 0)
 
-        # ot penalty
+        # ot epsilon
 
         diameters <- length(private$ot_objects)
         names_ot <- ls(private$ot_objects)
@@ -2386,7 +2386,7 @@ OTProblem_ <- R6::R6Class(
         }
         fixed <- inherits(self, "cotDualEntropyFixedPointTrain")
         ot_key <- as.character(
-          private$ot_objects[[ls(private$ot_objects)[[1L]]]]$penalty
+          private$ot_objects[[ls(private$ot_objects)[[1L]]]]$epsilon
         )
         dkey <- paste(delta)
         list(
@@ -2952,7 +2952,7 @@ OTProblem_ <- R6::R6Class(
           )
         }
         ot <- private$ot_objects[[ls(private$ot_objects)[[1L]]]]
-        if (!is.finite(ot$penalty) || ot$penalty <= 0) {
+        if (!is.finite(ot$epsilon) || ot$epsilon <= 0) {
           return("requires a finite positive lambda")
         }
         # if (ot$n > cot_polish_ctl$max_free) {
@@ -3011,7 +3011,7 @@ OTProblem_ <- R6::R6Class(
       polish_result = function(res, tol, delta) {
         name <- ls(private$ot_objects)[[1L]]
         ot <- private$ot_objects[[name]]
-        key <- as.character(ot$penalty)
+        key <- as.character(ot$epsilon)
         dkey <- paste(delta)
         save <- function(
           status,
@@ -3111,7 +3111,7 @@ OTProblem_ <- R6::R6Class(
             }
             # one twin per path: new lambda, same float64 costs
             twin <- cache$twin
-            twin$penalty <- ot$penalty
+            twin$epsilon <- ot$epsilon
             # warm start from the main fit, which just solved at these weights
             pot <- ot$potentials
             if (length(pot) == 4L) {
@@ -3276,7 +3276,7 @@ OTProblem_ <- R6::R6Class(
           if (
             isTRUE(res$polished) &&
               (!identical(d, utils::tail(private$penalty_list$delta, 1L)) ||
-                private$ot_objects[[ls(private$ot_objects)[[1L]]]]$penalty !=
+                private$ot_objects[[ls(private$ot_objects)[[1L]]]]$epsilon !=
                   utils::tail(private$penalty_list$lambda, 1L))
           ) {
             private$polish_mix_start()
@@ -3303,7 +3303,7 @@ OTProblem_ <- R6::R6Class(
             private$fit_nnm(l_index)
             next
           }
-          # set penalty for OT problems
+          # set epsilon for OT problems
           private$set_lambda(l)
 
           # initialize ot dual
@@ -3521,7 +3521,7 @@ OTProblem_ <- R6::R6Class(
         )
         if (
           !isTRUE(ot$debias) ||
-            !is.finite(ot$penalty) ||
+            !is.finite(ot$epsilon) ||
             !identical(private$objective, single_term)
         ) {
           return(FALSE)
@@ -3689,7 +3689,7 @@ OTProblem_ <- R6::R6Class(
             has_grad <- (cost_grad || wt_grad)
 
             # run sinkhorn if needed
-            if (is.finite(cur_ot$penalty) && (has_grad || !only_params)) {
+            if (is.finite(cur_ot$epsilon) && (has_grad || !only_params)) {
               cur_ot$sinkhorn_opt(
                 niter = private$ot_niter,
                 tol = private$ot_tol
@@ -3880,7 +3880,7 @@ OTProblem_ <- R6::R6Class(
         stopifnot("lambda value must be >= 0" = (lambda >= 0))
         ot_prob_names <- ls(private$ot_objects)
         for (v in ot_prob_names) {
-          private$ot_objects[[v]]$penalty <- lambda
+          private$ot_objects[[v]]$epsilon <- lambda
         }
       },
       set_delta = function(delta) {
@@ -4268,7 +4268,7 @@ OTProblem_$set("private", "eval_lambda", function(wts, boot) {
       }
     }
   }
-  if (is.finite(private$ot_objects[[i]]$penalty)) {
+  if (is.finite(private$ot_objects[[i]]$epsilon)) {
     for (o in ls(private$ot_objects)) {
       private$ot_objects[[o]]$sinkhorn_opt(20, 1e-3)
     }
@@ -5485,7 +5485,7 @@ cotDualLegacyTrain <- R6::R6Class(
         private$measures[[adapt_add]]$weights <- w$detach()
         self$ot$a <- w$detach()
 
-        if (is.finite(self$ot$penalty)) {
+        if (is.finite(self$ot$epsilon)) {
           self$ot$sinkhorn_opt(
             niter = as.integer(sinkhorn_niter),
             tol = as.numeric(sinkhorn_tol)
@@ -6151,7 +6151,7 @@ cotDualTrain <- R6::R6Class(
       fixed_point_objective_checkpoint = function() {
         torch::with_no_grad({
           private$sync_joint_measure_weights()
-          if (is.finite(self$ot$penalty)) {
+          if (is.finite(self$ot$epsilon)) {
             self$ot$sinkhorn_opt(
               niter = private$ot_niter,
               tol = private$ot_tol
@@ -6788,7 +6788,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
         private$nn_holder$use_kernel <- TRUE
       }
       # initialize a finite potential and retain weights for the lambda path
-      self$ot$penalty <- as.numeric(private$lambda)
+      self$ot$epsilon <- as.numeric(private$lambda)
       private$pending_weights <- self$ot$a$detach()$clone()
       private$fp_build_potential(private$pending_weights)
       invisible(self)

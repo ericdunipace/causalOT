@@ -132,7 +132,7 @@ barycentric_projection <- function(
     y = x_b,
     a = a,
     b = b,
-    penalty = penalty,
+    epsilon = penalty,
     cost_function = cost_function,
     p = p,
     debias = TRUE,
@@ -145,7 +145,7 @@ barycentric_projection <- function(
   cost_function <- ot$C_xy$fun
   cost_alg <- ot$C_xy$algorithm
   p <- ot$C_xy$p
-  penalty <- ot$penalty
+  penalty <- ot$epsilon
   debias <- as.logical(debias)
   tensorized <- ot$tensorized
 

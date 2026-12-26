@@ -4,19 +4,19 @@ testthat::test_that("OT object forms tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
   b <- rep(1/m, m)
   
   # giving masses
-  testthat::expect_silent(ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  testthat::expect_silent(ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
   cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
   diameter=NULL))
   
   # no masses
-  testthat::expect_silent(ot2 <- causalOT:::OT$new(x = x, y = y, penalty = penalty, 
+  testthat::expect_silent(ot2 <- causalOT:::OT$new(x = x, y = y, epsilon = epsilon, 
                                        cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
                                        diameter=NULL))
   
@@ -31,19 +31,19 @@ testthat::test_that("OT object forms online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
   b <- rep(1/m, m)
   
   # giving masses
-  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                                         cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                                         diameter=NULL)
   
   # no masses
-  testthat::expect_silent(ot2 <- causalOT:::OT$new(x = x, y = y, penalty = penalty, 
+  testthat::expect_silent(ot2 <- causalOT:::OT$new(x = x, y = y, epsilon = epsilon, 
                                         cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                                         diameter=NULL))
   
@@ -58,7 +58,7 @@ testthat::test_that("sinkhorn_loop runs, tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -67,7 +67,7 @@ testthat::test_that("sinkhorn_loop runs, tensor", {
   niter <- 1000
   tol <- 1e-10
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = FALSE, tensorized = "auto",
                 diameter=NULL)
   
@@ -96,7 +96,7 @@ testthat::test_that("sinkhorn_loop runs, online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -107,13 +107,13 @@ testthat::test_that("sinkhorn_loop runs, online", {
   # giving masses
   ot <- causalOT:::OT$new(x = x, y = y, 
                           a = a, b = b, 
-                          penalty = penalty,
+                          epsilon = epsilon,
                           cost = NULL, p = 2, 
                           debias = TRUE, tensorized = "online",
                           diameter=NULL)
   output <- ot$.__enclos_env__$private$sinkhorn_loop(niter, tol)
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = FALSE, tensorized = "auto",
                 diameter=NULL)
   
@@ -155,7 +155,7 @@ testthat::test_that("sinkhorn_self runs, tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -164,7 +164,7 @@ testthat::test_that("sinkhorn_self runs, tensor", {
   niter <- 1000
   tol <- 1e-10
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
                 diameter=NULL)
   
@@ -190,7 +190,7 @@ testthat::test_that("sinkhorn_self runs, online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -199,13 +199,13 @@ testthat::test_that("sinkhorn_self runs, online", {
   tol <- 1e-8
   
   # giving masses
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                diameter=NULL)
   output_x <-  ot$.__enclos_env__$private$sinkhorn_self_loop("x", niter, tol)
   output_y <-  ot$.__enclos_env__$private$sinkhorn_self_loop("y", niter, tol)
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
                 diameter=NULL)
   
@@ -238,7 +238,7 @@ testthat::test_that("sinkhorn_cot runs, tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -247,7 +247,7 @@ testthat::test_that("sinkhorn_cot runs, tensor", {
   niter <- 1000
   tol <- 1e-10
   
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = FALSE, tensorized = "auto",
                 diameter=NULL)
   
@@ -267,7 +267,7 @@ testthat::test_that("sinkhorn_cot runs, tensor", {
   testthat::expect_true(all(output$f_xx==0))
   testthat::expect_true(all(as.logical(output$g_yy==0)))
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                     cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
                     diameter=NULL)
   
@@ -286,7 +286,7 @@ testthat::test_that("sinkhorn_cot runs, online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -295,7 +295,7 @@ testthat::test_that("sinkhorn_cot runs, online", {
   niter <- 1000
   tol <- 1e-10
   
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                cost = NULL, p = 2, debias = FALSE, tensorized = "online",
                diameter=NULL)
   
@@ -314,7 +314,7 @@ testthat::test_that("sinkhorn_cot runs, online", {
   testthat::expect_true(all(as.logical(output$f_xx==0)))
   testthat::expect_true(all(as.logical(output$g_yy==0)))
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                 diameter=NULL)
   
@@ -333,7 +333,7 @@ testthat::test_that("sinkhorn_dist runs, tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -342,7 +342,7 @@ testthat::test_that("sinkhorn_dist runs, tensor", {
   niter <- 1000
   tol <- 1e-10
   
-  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = FALSE, tensorized = "auto",
                 diameter=NULL)
   
@@ -363,7 +363,7 @@ testthat::test_that("sinkhorn_dist runs, tensor", {
   testthat::expect_equal(loss$item(), sum(output$f_xy * at )$item() +
                            sum(output$g_yx * bt)$item(), tol = 1e-4)
   # check primal
-  primal_loss <- (exp((output$f_xy$view(c(n,1)) - ot1$C_xy$data + output$g_yx$view(c(1,ot1$m)))/ot1$penalty + ot1$.__enclos_env__$private$a_log$view(c(n,1)) + ot1$.__enclos_env__$private$b_log$view(c(1,m))) * ot1$C_xy$data)$sum()
+  primal_loss <- (exp((output$f_xy$view(c(n,1)) - ot1$C_xy$data + output$g_yx$view(c(1,ot1$m)))/ot1$epsilon + ot1$.__enclos_env__$private$a_log$view(c(n,1)) + ot1$.__enclos_env__$private$b_log$view(c(1,m))) * ot1$C_xy$data)$sum()
   testthat::expect_true((primal_loss < loss)$item())
   
   # compare
@@ -379,7 +379,7 @@ testthat::test_that("sinkhorn_dist runs, online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -388,13 +388,13 @@ testthat::test_that("sinkhorn_dist runs, online", {
   tol <- 1e-8
   
   # giving masses
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                diameter=NULL)
   output <- ot$sinkhorn_opt(niter, tol)$potentials
   loss <- causalOT:::sinkhorn_dist(ot)
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                 cost = NULL, p = 2, debias = TRUE, tensorized = "auto",
                 diameter=NULL)
   
@@ -422,7 +422,7 @@ testthat::test_that("sinkhorn_loop runs, tensor", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
@@ -431,7 +431,7 @@ testthat::test_that("sinkhorn_loop runs, tensor", {
   niter <- 1000
   tol <- 1e-10
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                           cost = NULL, p = 2, debias = FALSE, tensorized = "auto",
                           diameter=NULL)
   
@@ -460,7 +460,7 @@ testthat::test_that("sinkhorn_loop gradient", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- torch::torch_tensor(matrix(stats::rnorm(n*d), n, d), 
                            dtype = torch::torch_double(),
                            requires_grad = TRUE)
@@ -473,14 +473,14 @@ testthat::test_that("sinkhorn_loop gradient", {
   tol <- 1e-8
   
   # giving masses
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                          cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                          diameter=NULL)
   output <- ot$.__enclos_env__$private$sinkhorn_loop(niter, tol)
   testthat::expect_true(output$f_xy$requires_grad)
   testthat::expect_true(output$g_yx$requires_grad)
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                           cost = NULL, p = 2, 
                           debias = FALSE, tensorized = "tensorized",
                           diameter=NULL)
@@ -498,7 +498,7 @@ testthat::test_that("sinkhorn_loop gradient", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- 10
+  epsilon <- 10
   x <- torch::torch_tensor(matrix(stats::rnorm(n*d), n, d), 
                            dtype = torch::torch_double(),
                            requires_grad = TRUE)
@@ -510,7 +510,7 @@ testthat::test_that("sinkhorn_loop gradient", {
   niter <- 1000
   tol <- 1e-8
   
-  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                           cost = NULL, p = 2, 
                           debias = TRUE, tensorized = "tensorized",
                           diameter=NULL)
@@ -521,7 +521,7 @@ testthat::test_that("sinkhorn_loop gradient", {
   testthat::expect_true(output1y$requires_grad)
   
   # giving masses
-  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot <-causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                          cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                          diameter=NULL)
   outputx <- ot$.__enclos_env__$private$sinkhorn_self_loop(which.margin = "x", niter, tol)
@@ -541,14 +541,14 @@ testthat::test_that("OT infinite penalty distances online", {
   n <- 15
   m <- 13
   d <- 3
-  penalty <- Inf
+  epsilon <- Inf
   x <- matrix(stats::rnorm(n*d), n, d)
   y <- matrix(stats::rnorm(m*d), m, d)
   a <- rep(1/n, n)
   b <- rep(1/m, m)
   
   # giving masses
-  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                            cost = NULL, p = 2, debias = TRUE, tensorized = "online",
                            diameter=NULL)
   
@@ -556,7 +556,7 @@ testthat::test_that("OT infinite penalty distances online", {
   testthat::expect_silent(loss2 <- causalOT:::inf_sinkhorn_dist(ot1))
   testthat::expect_equal(loss1,loss2)
   
-  ot2 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = penalty, 
+  ot2 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = epsilon, 
                            cost = NULL, p = 2, debias = FALSE, tensorized = "online",
                            diameter=NULL)
   
@@ -590,20 +590,20 @@ testthat::test_that("EnergyBW cost gives the Euclidean energy distance", {
   expected <- sum(a * (D_xy %*% b)) - 0.5 * sum(a * (D_xx %*% a)) -
     0.5 * sum(b * (D_yy %*% b))
   
-  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+  ot1 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = Inf, 
                            cost = causalOT:::euclidean_cost, debias = TRUE,
                            tensorized = "tensorized", diameter = NULL)
   testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot1)), expected,
                          tolerance = 1e-6)
   
-  ot2 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+  ot2 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = Inf, 
                            cost = causalOT:::euclidean_cost, debias = TRUE,
                            tensorized = "online", diameter = NULL)
   testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot2)), expected,
                          tolerance = 1e-6)
   
   # the default squared Euclidean cost only matches means
-  ot3 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, penalty = Inf, 
+  ot3 <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = Inf, 
                            cost = NULL, p = 2, debias = TRUE,
                            tensorized = "tensorized", diameter = NULL)
   mean_diff <- colSums(a * x) - colMeans(y)

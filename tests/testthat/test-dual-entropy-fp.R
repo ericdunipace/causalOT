@@ -268,7 +268,7 @@ testthat::test_that("an iteration error restores phase_start before the next lam
   checkpoint <- p$fp_checkpoint
   unlockBinding("fp_checkpoint", p)
   p$fp_checkpoint <- function(w) {
-    key <- as.character(z$fit$ot$penalty)
+    key <- as.character(z$fit$ot$epsilon)
     if (is.null(starts[[key]])) starts[[key]] <<- as.numeric(w)
     checkpoint(w)
   }
@@ -277,7 +277,7 @@ testthat::test_that("an iteration error restores phase_start before the next lam
   failed <- FALSE
   unlockBinding("fp_forward", p)
   p$fp_forward <- function() {
-    if (!failed && abs(z$fit$ot$penalty - 2 * z$lambda) < 1e-10) {
+    if (!failed && abs(z$fit$ot$epsilon - 2 * z$lambda) < 1e-10) {
       failed <<- TRUE
       p$nn_holder$gamma$fill_(NaN)
       stop("forced iteration failure")
