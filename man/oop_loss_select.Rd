@@ -10,7 +10,7 @@ oop_loss_select(ot)
 \item{ot}{an OT object}
 }
 \description{
-Selects sinkhorn or energy distance losses depending on value
+Selects exact, sinkhorn, or energy distance losses depending on value
 of penalty parameter
 }
 \keyword{internal}

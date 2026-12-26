@@ -496,7 +496,8 @@ sinkhorn_anderson_m_xx <- 3L
 
 
 OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
-  if (is.finite(self$epsilon)) {
+  # epsilon = 0 and Inf don't need Sinkhorn, see exact_ot_dist, inf_sinkhorn_dist
+  if (is.finite(self$epsilon) && as.numeric(self$epsilon) > 0) {
     fg_list <- private$sinkhorn_loop(niter, tol)
 
     if (self$debias) {
@@ -1552,6 +1553,50 @@ inf_sinkhorn_dist <- function(OT) {
   return(loss)
 }
 
+# epsilon = 0. The self terms of the debiased distance are 0, so debias doesn't
+# matter. The distance isn't smooth in the weights here, so no gradients.
+exact_ot_dist <- function(OT) {
+  if (!inherits(OT, "OT")) {
+    stop("Must be an OT object")
+  }
+  a <- OT$a$detach()
+  b <- OT$b$detach()
+  to_tensor <- function(loss) {
+    torch::torch_tensor(loss, dtype = OT$dtype, device = a$device)$squeeze()
+  }
+
+  # nearest-neighbour matching weights: the distance is the matched cost
+  nn <- torch::with_no_grad(cot_nnm_fit(OT$C_xy, b, OT$n, OT$tensorized))
+  diff <- (nn$weights - a)$abs()$sum()$item()
+  # weights are stored as logs, so allow for rounding
+  if (isTRUE(diff < sqrt(torch::torch_finfo(OT$dtype)$eps))) {
+    return(to_tensor(nn$loss))
+  }
+
+  # other weights
+  if (!requireNamespace("approxOT", quietly = TRUE)) {
+    stop(
+      "With epsilon = 0 the OT distance needs the approxOT package unless the weights are nearest-neighbour matching weights. Install approxOT or use epsilon > 0."
+    )
+  }
+  C <- if (OT$tensorized) {
+    OT$C_xy$data
+  } else {
+    torch::with_no_grad(
+      online_by_rows(OT$C_xy, OT$C_xy$data$x, OT$C_xy$data$y, function(Cb, i) Cb)
+    )
+  }
+  C <- as_matrix(C$detach())
+  plan <- approxOT::transport_plan_given_C(
+    mass_x = renormalize(as_numeric(a)),
+    mass_y = renormalize(as_numeric(b)),
+    p = 1, # C is already the cost
+    cost = C,
+    method = "networkflow"
+  )
+  to_tensor(sum(C[cbind(plan$from, plan$to)] * plan$mass))
+}
+
 online_rows <- function(x, m) {
   mb <- getOption("causalOT.online_block_mb", 128)
   max(1L, as.integer(floor(mb * 2^20 / (max(1, m) * x$element_size()))))
@@ -1896,7 +1941,9 @@ transportationMatrix <- function(
 # function to handle special cases
 loss_select <- function(ot, niter, tol) {
   lambda <- ot$epsilon
-  if (is.finite(lambda)) {
+  if (as.numeric(lambda) == 0) {
+    return(exact_ot_dist(ot))
+  } else if (is.finite(lambda)) {
     ot$sinkhorn_opt(niter, tol)
     return(sinkhorn_dist(ot))
   } else if (is.infinite(lambda)) {

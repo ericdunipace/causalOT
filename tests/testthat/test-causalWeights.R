@@ -18,13 +18,18 @@ testthat::test_that("summary penalty is deprecated", {
                            "Give `epsilon` only")
   )
   
-  # plot passes its arguments to summary
-  grDevices::pdf(NULL)
-  mess <- testthat::capture_output(p1 <- do.call(plot, list(x = weights, epsilon = 10)))
+  plot_local <- function(...) {
+    cw <- weights
+    grDevices::pdf(NULL)
+    on.exit(grDevices::dev.off())
+    testthat::capture_output(result <- plot(cw, ...))
+    result
+  }
+
+  p1 <- plot_local(epsilon = 10)
   lifecycle::expect_deprecated(
-    mess <- testthat::capture_output(p2 <- do.call(plot, list(x = weights, penalty = 10)))
+    p2 <- plot_local(penalty = 10)
   )
-  grDevices::dev.off()
   testthat::expect_identical(p1$ot, s1$ot)
   testthat::expect_identical(p2$ot, s1$ot)
 })

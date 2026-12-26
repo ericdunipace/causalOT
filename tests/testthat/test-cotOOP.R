@@ -517,7 +517,7 @@ testthat::test_that("OTProblem lambda and penalty names are deprecated", {
   metrics <- ot1$info()$hyperparam.metrics
   selected <- ot1$selected_epsilon
   
-  # same object, since the bootstrap draws depend on the measure addresses
+  # same draws with the deprecated names
   set.seed(23)
   torch::torch_manual_seed(23)
   suppressWarnings(
@@ -557,4 +557,132 @@ testthat::test_that("OTProblem lambda and penalty names are deprecated", {
   testthat::expect_identical(sel, ot1$selected_epsilon)
   lifecycle::expect_deprecated(ot1$selected_lambda <- 4)
   testthat::expect_identical(ot1$selected_epsilon, 4)
+})
+
+testthat::test_that("bootstrap selection doesn't depend on measure addresses", {
+  causalOT:::torch_check()
+  set.seed(5)
+  n <- 10
+  m <- 11
+  d <- 2
+  x <- matrix(stats::rnorm(n*d), n, d)
+  y <- matrix(stats::rnorm(m*d) + 0.3, m, d)
+  z <- colMeans(matrix(stats::rnorm(12*d) + 0.3, 12, d))
+  
+  mx1 <- Measure(x = x, adapt = "weights", target.values = z)
+  my1 <- Measure(x = y, adapt = "weights", target.values = z)
+  x_first <- rlang::obj_address(mx1) < rlang::obj_address(my1)
+  
+  # same data, but the addresses sort the other way
+  # keep the old measures so their addresses aren't reused
+  old <- list()
+  for (i in 1:200) {
+    mx2 <- Measure(x = x, adapt = "weights", target.values = z)
+    my2 <- Measure(x = y, adapt = "weights", target.values = z)
+    if ((rlang::obj_address(mx2) < rlang::obj_address(my2)) != x_first) break
+    old <- c(old, mx2, my2)
+  }
+  testthat::expect_true(
+    (rlang::obj_address(mx2) < rlang::obj_address(my2)) != x_first
+  )
+  
+  ot1 <- OTProblem(mx1, my1)
+  ot2 <- OTProblem(mx2, my2)
+  ot1$setup_arguments(epsilon = c(1, 10), delta = seq(0.02, 0.3, 0.02))
+  ot2$setup_arguments(epsilon = c(1, 10), delta = seq(0.02, 0.3, 0.02))
+  
+  # one delta per measure, picked before the fit
+  for (s in 1:5) {
+    ot3 <- ot1$clone(deep = TRUE)
+    ot4 <- ot2$clone(deep = TRUE)
+    set.seed(s)
+    torch::torch_manual_seed(s)
+    suppressWarnings(ot3$solve(niter = 2L, torch_optim = torch::optim_rmsprop))
+    suppressWarnings(
+      ot3$choose_hyperparameters(n_boot_epsilon = 5L, epsilon_bootstrap = 5,
+                                 lambda.selector = "bootstrap")
+    )
+    set.seed(s)
+    torch::torch_manual_seed(s)
+    suppressWarnings(ot4$solve(niter = 2L, torch_optim = torch::optim_rmsprop))
+    suppressWarnings(
+      ot4$choose_hyperparameters(n_boot_epsilon = 5L, epsilon_bootstrap = 5,
+                                 lambda.selector = "bootstrap")
+    )
+    testthat::expect_equal(ot3$info()$hyperparam.metrics,
+                           ot4$info()$hyperparam.metrics)
+    testthat::expect_identical(ot3$selected_epsilon, ot4$selected_epsilon)
+    # names are the addresses
+    testthat::expect_identical(unname(unlist(ot3$selected_delta)),
+                               unname(unlist(ot4$selected_delta)))
+  }
+  
+  # deltas picked by bootstrap after the fit
+  mx1 <- Measure(x = x, adapt = "weights", target.values = z)
+  my1 <- Measure(x = y, adapt = "weights", target.values = z)
+  x_first <- rlang::obj_address(mx1) < rlang::obj_address(my1)
+  for (i in 1:200) {
+    mx2 <- Measure(x = x, adapt = "weights", target.values = z)
+    my2 <- Measure(x = y, adapt = "weights", target.values = z)
+    if ((rlang::obj_address(mx2) < rlang::obj_address(my2)) != x_first) break
+    old <- c(old, mx2, my2)
+  }
+  testthat::expect_true(
+    (rlang::obj_address(mx2) < rlang::obj_address(my2)) != x_first
+  )
+  ot1 <- OTProblem(mx1, my1)
+  ot2 <- OTProblem(mx2, my2)
+  ot1$setup_arguments(epsilon = c(1, 10), delta = c(0.1, 0.3))
+  ot2$setup_arguments(epsilon = c(1, 10), delta = c(0.1, 0.3))
+  suppressWarnings(ot1$solve(niter = 2L, torch_optim = torch::optim_rmsprop,
+                             quick.balance.function = FALSE))
+  suppressWarnings(ot2$solve(niter = 2L, torch_optim = torch::optim_rmsprop,
+                             quick.balance.function = FALSE))
+  set.seed(23)
+  torch::torch_manual_seed(23)
+  suppressWarnings(
+    ot1$choose_hyperparameters(n_boot_epsilon = 5L, n_boot_delta = 5L,
+                               epsilon_bootstrap = 5,
+                               lambda.selector = "bootstrap")
+  )
+  set.seed(23)
+  torch::torch_manual_seed(23)
+  suppressWarnings(
+    ot2$choose_hyperparameters(n_boot_epsilon = 5L, n_boot_delta = 5L,
+                               epsilon_bootstrap = 5,
+                               lambda.selector = "bootstrap")
+  )
+  testthat::expect_true(all(is.finite(unlist(ot1$info()$hyperparam.metrics$delta))))
+  testthat::expect_equal(ot1$info()$hyperparam.metrics,
+                         ot2$info()$hyperparam.metrics)
+  testthat::expect_identical(ot1$selected_epsilon, ot2$selected_epsilon)
+  testthat::expect_identical(ot1$selected_delta, ot2$selected_delta)
+})
+
+testthat::test_that("measures keep the order they were added", {
+  causalOT:::torch_check()
+  set.seed(5)
+  x <- matrix(stats::rnorm(20), 10, 2)
+  
+  m1 <- Measure(x = x, adapt = "weights")
+  m2 <- Measure(x = x)
+  m3 <- Measure(x = x)
+  add <- c(rlang::obj_address(m1), rlang::obj_address(m2), rlang::obj_address(m3))
+  
+  # same measure twice
+  ot <- OTProblem(m1, m1)
+  testthat::expect_identical(ot$.__enclos_env__$private$measure_order, add[1])
+  
+  # new objects
+  ot <- OTProblem(m1, m2)
+  ot_both <- 0.5 * ot + 0.5 * OTProblem(m1, m3)
+  testthat::expect_identical(ot_both$.__enclos_env__$private$measure_order, add)
+  testthat::expect_identical(ot$.__enclos_env__$private$measure_order, add[1:2])
+  ot_both <- OTProblem(m3, m1) - ot
+  testthat::expect_identical(ot_both$.__enclos_env__$private$measure_order,
+                             add[c(3, 1, 2)])
+  
+  # in place
+  ot$add(OTProblem(m3, m2))
+  testthat::expect_identical(ot$.__enclos_env__$private$measure_order, add)
 })

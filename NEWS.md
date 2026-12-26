@@ -15,6 +15,16 @@
       element is also named `epsilon` instead of `lambda`.
 * `cotOptions(lambda)` is unchanged.
 
+## Minor improvements and fixes
+* The bootstrap in `OTProblem$choose_hyperparameters()`, and the one that picks
+  `delta` in `$solve()`, now resample measures in the order they were added
+  instead of by memory address, so results are reproducible across sessions. Set
+  both `set.seed()` and `torch::torch_manual_seed()`.
+* `OTProblem$loss` no longer fails when the selected `epsilon` is 0. It returns
+  the exact optimal transport distance, without gradients. Unless the weights are
+  nearest-neighbour matching weights, this needs the suggested package
+  `approxOT`. `ot_distance()` for matrices also accepts `epsilon = 0`.
+
 # causalOT 1.1.1
 
 ## Minor improvements and fixes

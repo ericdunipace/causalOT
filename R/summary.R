@@ -369,13 +369,12 @@ plot.summary_causalWeights <- function(x, ...) {
 plot.causalWeights <- function(x, r_eff = NULL, epsilon, p = 2, cost = NULL, 
                                debias = TRUE, online.cost = "auto", diameter = NULL, niter = 1000, 
                                tol = 1e-07, ..., penalty = deprecated()) {
-  object   <- x
-  mc <- match.call()
-  mc[[1]] <- quote(summary.causalWeights)
-  ml  <- as.list(mc)
-  names(ml)[which(names(ml) == "x")] <- "object"
-  summary.object <- eval(as.call(ml), envir = asNamespace("causalOT"))
-  
-  print(plot(summary.object, ...))
+  summary.object <- summary.causalWeights(
+    object = x, r_eff = r_eff, epsilon = epsilon, p = p, cost = cost,
+    debias = debias, online.cost = online.cost, diameter = diameter,
+    niter = niter, tol = tol, ..., penalty = penalty
+  )
+
+  print(plot(summary.object))
   return(invisible(summary.object))
 }

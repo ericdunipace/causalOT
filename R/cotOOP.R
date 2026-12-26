@@ -882,14 +882,16 @@ Measure <- function(
 
 #' Internal function to select appropriate loss function
 #'
-#' @description Selects sinkhorn or energy distance losses depending on value
+#' @description Selects exact, sinkhorn, or energy distance losses depending on value
 #' of penalty parameter
 #'
 #' @param ot an OT object
 #' @keywords internal
 oop_loss_select <- function(ot) {
   lambda <- ot$epsilon
-  if (is.finite(lambda)) {
+  if (as.numeric(lambda) == 0) {
+    return(exact_ot_dist(ot))
+  } else if (is.finite(lambda)) {
     return(sinkhorn_dist(ot))
   } else if (is.infinite(lambda)) {
     return(inf_sinkhorn_dist(ot))
@@ -1208,6 +1210,7 @@ OTProblem_ <- R6::R6Class(
           !!add_1 := measure_1,
           !!add_2 := measure_2
         )
+        private$measure_order <- unique(addresses)
 
         # env with names as obj_add1, obj_add2 (sorted),
         #contains vector with c(obj_add1, obj_add2)
@@ -1515,7 +1518,7 @@ OTProblem_ <- R6::R6Class(
         private$ot_tol <- as.numeric(ot_tol)
 
         # targets
-        measure_addresses <- ls(private$measures)
+        measure_addresses <- private$measure_keys(private$measures)
         delta_set <- NA_real_
         not_na_bt <- not_na_bf <- FALSE
         meas <- NULL
@@ -1540,7 +1543,7 @@ OTProblem_ <- R6::R6Class(
         }
 
         # parameters
-        measure_addresses <- ls(private$measures)
+        measure_addresses <- private$measure_keys(private$measures)
         adapt <- NULL
         meas <- NULL
         for (v in measure_addresses) {
@@ -2095,7 +2098,7 @@ OTProblem_ <- R6::R6Class(
               NA_real_,
               length(private$target_objects)
             ))
-            names_target <- ls(private$target_objects)
+            names_target <- private$measure_keys(private$target_objects)
             for (v in seq_along(private$target_objects)) {
               self$selected_delta[[1L]][[
                 v
@@ -2343,6 +2346,7 @@ OTProblem_ <- R6::R6Class(
       lbfgs_count = 0L,
       # @field measures An an environment of measure objects named by address
       measures = "env", # environment of measure objects, named by address
+      measure_order = "character", # measure addresses in the order they were added
       # @field objective An [rlang::expr()] giving the objective function
       objective = "rlang",
       opt_calls = "list", #saves arguments for the optimizers to reset
@@ -2521,6 +2525,19 @@ OTProblem_ <- R6::R6Class(
             ]]
           }
         }
+        if (env_name == "measures") {
+          private$measure_order <- union(
+            private$measure_order,
+            o$.__enclos_env__$private$measure_order
+          )
+        }
+      },
+
+      # names of an environment keyed by measure address, in the order the
+      # measures were added. ls() sorts by memory address, which changes
+      # between sessions, so don't use it where the order matters (e.g. RNG)
+      measure_keys = function(env) {
+        intersect(private$measure_order, ls(env))
       },
 
       # update balance constraint parameters
@@ -2694,7 +2711,7 @@ OTProblem_ <- R6::R6Class(
             names_d <- as.character(private$hyper_list$delta)
             d <- bf <- w <- v <- m <- NULL
 
-            target_addresses <- ls(private$target_objects)
+            target_addresses <- private$measure_keys(private$target_objects)
             successful.deltas <- NULL
 
             for (addy in target_addresses) {
@@ -2740,7 +2757,7 @@ OTProblem_ <- R6::R6Class(
             means <- NULL
             w_star <- a_star <- means <- NULL
 
-            target_addresses <- ls(private$target_objects)
+            target_addresses <- private$measure_keys(private$target_objects)
 
             nboot <- 1000L
 
@@ -4212,7 +4229,7 @@ binaryop.OTProblem <- function(e1, e2, fun) {
 
 
 OTProblem_$set("private", "draw_boot_measure", function() {
-  addresses <- ls(private$measures)
+  addresses <- private$measure_keys(private$measures)
 
   out <- rlang::env()
   n <- NULL
@@ -4232,7 +4249,7 @@ OTProblem_$set("private", "draw_boot_measure", function() {
 })
 
 OTProblem_$set("private", "eval_delta", function(wts, boot) {
-  addresses <- ls(private$target_objects)
+  addresses <- private$measure_keys(private$target_objects)
   means <- rep(0.0, length(addresses)) |> setNames(addresses)
   ns <- rep(0.0, length(addresses)) |> setNames(addresses)
   n <- NULL
@@ -4272,7 +4289,7 @@ OTProblem_$set("private", "eval_delta", function(wts, boot) {
 })
 
 OTProblem_$set("private", "eval_lambda", function(wts, boot) {
-  addresses <- ls(private$measures)
+  addresses <- private$measure_keys(private$measures)
   prob_adds <- ls(private$ot_objects)
   wt_adds <- ls(wts)
   sel_probs <- NULL

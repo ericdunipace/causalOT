@@ -40,6 +40,7 @@ LinkingTo:
     RcppEigen (>= 0.3.3.3.0),
     torch
 Suggests: 
+    approxOT,
     data.table (>= 1.12.8),
     future,
     future.apply,
