@@ -1141,7 +1141,7 @@ OTProblem_ <- R6::R6Class(
         obj <- gsub("oop_loss_select", "OT", obj)
         obj <- gsub('private$ot_objects[[\"', "", obj, fixed = TRUE)
         obj <- gsub('\"]]', "", obj, fixed = TRUE)
-        obj <- gsub("\n    ", "", obj)
+        obj <- gsub("\n +", "", obj)
         obj <- gsub("+ ", "+\n  ", obj, fixed = TRUE)
         obj <- gsub("- ", "-\n  ", obj, fixed = TRUE)
         cat("OT Problem: \n")
@@ -4026,22 +4026,31 @@ OTProblem_ <- R6::R6Class(
         out
       },
 
-      unaryop = function(o, fun) {
+      # combine the objective with a number or another OTProblem.
+      # left = TRUE puts `o` on the left of the operator
+      unaryop = function(o, fun, left = FALSE) {
         if (!is_ot_problem(o)) {
-          private$objective <- rlang::parse_expr(
-            paste(rlang::expr_text(private$objective), fun, o)
+          stopifnot(
+            "argument must be a single number or an OTProblem" = is.numeric(o) &&
+              length(o) == 1L
           )
+          other <- o
         } else {
           stopifnot(self$device == o$device)
           stopifnot(self$dtype == o$dtype)
           private$append(o, "measures")
           private$append(o, "problems")
-          private$objective <- rlang::parse_expr(paste(
-            rlang::expr_text(private$objective),
-            fun,
-            rlang::expr_text(o$.__enclos_env__$private$objective)
-          ))
+          other <- o$.__enclos_env__$private$objective
         }
+        private$objective <- if (left) {
+          rlang::call2(fun, other, private$objective)
+        } else {
+          rlang::call2(fun, private$objective, other)
+        }
+      },
+
+      negate = function() {
+        private$objective <- rlang::call2("-", private$objective)
       },
 
       zero_grad = function() {
@@ -4097,32 +4106,40 @@ binaryop.OTProblem <- function(e1, e2, fun) {
     stop("error in basic operation on 'OTProblem' objects")
   }
 
-  o_new[[fun]](o_old)
+  o_new$.__enclos_env__$private$unaryop(o_old, fun, left = !is_ot_problem(e1))
 
   return(o_new)
 }
 
 #' @export
 `+.OTProblem` <- function(e1, e2) {
-  o_new <- binaryop.OTProblem(e1, e2, "add")
+  if (missing(e2)) {
+    return(invisible(e1$clone(deep = TRUE)))
+  }
+  o_new <- binaryop.OTProblem(e1, e2, "+")
   return(invisible(o_new))
 }
 
 #' @export
 `-.OTProblem` <- function(e1, e2) {
-  o_new <- binaryop.OTProblem(e1, e2, "subtract")
+  if (missing(e2)) {
+    o_new <- e1$clone(deep = TRUE)
+    o_new$.__enclos_env__$private$negate()
+    return(invisible(o_new))
+  }
+  o_new <- binaryop.OTProblem(e1, e2, "-")
   return(invisible(o_new))
 }
 
 #' @export
 `*.OTProblem` <- function(e1, e2) {
-  o_new <- binaryop.OTProblem(e1, e2, "multiply")
+  o_new <- binaryop.OTProblem(e1, e2, "*")
   return(invisible(o_new))
 }
 
 #' @export
 `/.OTProblem` <- function(e1, e2) {
-  o_new <- binaryop.OTProblem(e1, e2, "divide")
+  o_new <- binaryop.OTProblem(e1, e2, "/")
   return(invisible(o_new))
 }
 
