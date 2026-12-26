@@ -1,3 +1,10 @@
+# causalOT (development version)
+
+## Breaking changes
+* The `penalty` argument of `ot_distance()`, `barycentric_projection()`, and the
+  `summary()` and `plot()` methods for `causalWeights` objects is deprecated.
+  Use `epsilon` instead.
+
 # causalOT 1.1.1
 
 ## Minor improvements and fixes

@@ -6,7 +6,7 @@
 #' @param data A data.frame of the data to use in the model.
 #' @param weights Either a vector of weights, one for each observations, or an object of class [causalWeights][causalOT::causalWeights-class].
 #' @param separate.samples.on The variable in the data denoting the treatment indicator. How to separate samples for the optimal transport calculation
-#' @param penalty The penalty parameter to use in the optimal transport calculation. By default it is \eqn{1/\log(n)}{1/log(n)}.
+#' @param epsilon The entropic regularization of the transport plan. Larger values give a smoother plan but more bias. By default it is \eqn{1/\log(n)}{1/log(n)}.
 #' @param cost_function A user supplied cost function. If supplied, must take arguments `x1`, `x2`, and `p`.
 #' @param p The power to raise the cost function. Default is 2.0. For user supplied cost functions, the cost will not be raised by this power unless the user so specifies.
 #' @param debias Should debiased barycentric projections be used? See details.
@@ -15,11 +15,12 @@
 #' @param niter The maximum number of iterations to run the optimal transport problems
 #' @param tol The tolerance for convergence of the optimal transport problems
 #' @param ... Not used at this time.
+#' @param penalty `r lifecycle::badge("deprecated")` Use `epsilon` instead.
 #'
 #' @return An object of class "bp" which is a list with slots:
 #' \itemize{
 #' \item `potentials` The dual potentials from calculating the optimal transport distance
-#' \item `penalty` The value of the penalty parameter used in calculating the optimal transport distance
+#' \item `penalty` The value of `epsilon` used in calculating the optimal transport distance
 #' \item `cost_function` The cost function used to calculate the distances between units.
 #' \item `cost_alg` A character vector denoting if an \eqn{L_1}{L1} distance, a squared euclidean distance, or other distance metric was used.
 #' \item `p` The power to which the cost matrix was raised if not using a user supplied cost function.
@@ -75,7 +76,7 @@ barycentric_projection <- function(
   data,
   weights,
   separate.samples.on = "z",
-  penalty = NULL,
+  epsilon = NULL,
   cost_function = NULL,
   p = 2,
   debias = FALSE,
@@ -83,8 +84,22 @@ barycentric_projection <- function(
   diameter = NULL,
   niter = 1000L,
   tol = 1e-7,
-  ...
+  ...,
+  penalty = deprecated()
 ) {
+  if (lifecycle::is_present(penalty)) {
+    lifecycle::deprecate_warn(
+      when = "2.0.0",
+      what = "barycentric_projection(penalty)",
+      with = "barycentric_projection(epsilon)",
+      user_env = globalenv()
+    )
+    if (!missing(epsilon)) {
+      stop("Give `epsilon` only; `penalty` is deprecated.")
+    }
+    epsilon <- penalty
+  }
+
   tx_form <- paste0(separate.samples.on, "~ 0")
 
   if (!(separate.samples.on %in% colnames(data))) {
@@ -122,17 +137,17 @@ barycentric_projection <- function(
   }
 
   # solve for the potentials
-  if (missing(penalty) || is.null(penalty)) {
-    penalty <- 1 / log(get_n(dH))
+  if (missing(epsilon) || is.null(epsilon)) {
+    epsilon <- 1 / log(get_n(dH))
   }
-  stopifnot(penalty > 0)
+  stopifnot(epsilon > 0)
 
   ot <- OT$new(
     x = x_a,
     y = x_b,
     a = a,
     b = b,
-    epsilon = penalty,
+    epsilon = epsilon,
     cost_function = cost_function,
     p = p,
     debias = TRUE,
@@ -145,7 +160,7 @@ barycentric_projection <- function(
   cost_function <- ot$C_xy$fun
   cost_alg <- ot$C_xy$algorithm
   p <- ot$C_xy$p
-  penalty <- ot$epsilon
+  epsilon <- ot$epsilon
   debias <- as.logical(debias)
   tensorized <- ot$tensorized
 
@@ -162,7 +177,7 @@ barycentric_projection <- function(
       f_aa = as.numeric(potentials$f_xx$to(device = "cpu")),
       g_bb = as.numeric(potentials$g_yy$to(device = "cpu"))
     ),
-    penalty = as.numeric(penalty),
+    penalty = as.numeric(epsilon),
     cost_function = cost_function,
     cost_alg = cost_alg,
     p = p,

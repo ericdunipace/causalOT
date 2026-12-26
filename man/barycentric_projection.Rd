@@ -9,7 +9,7 @@ barycentric_projection(
   data,
   weights,
   separate.samples.on = "z",
-  penalty = NULL,
+  epsilon = NULL,
   cost_function = NULL,
   p = 2,
   debias = FALSE,
@@ -17,7 +17,8 @@ barycentric_projection(
   diameter = NULL,
   niter = 1000L,
   tol = 1e-07,
-  ...
+  ...,
+  penalty = deprecated()
 )
 }
 \arguments{
@@ -29,7 +30,7 @@ barycentric_projection(
 
 \item{separate.samples.on}{The variable in the data denoting the treatment indicator. How to separate samples for the optimal transport calculation}
 
-\item{penalty}{The penalty parameter to use in the optimal transport calculation. By default it is \eqn{1/\log(n)}{1/log(n)}.}
+\item{epsilon}{The entropic regularization of the transport plan. Larger values give a smoother plan but more bias. By default it is \eqn{1/\log(n)}{1/log(n)}.}
 
 \item{cost_function}{A user supplied cost function. If supplied, must take arguments \code{x1}, \code{x2}, and \code{p}.}
 
@@ -46,12 +47,14 @@ barycentric_projection(
 \item{tol}{The tolerance for convergence of the optimal transport problems}
 
 \item{...}{Not used at this time.}
+
+\item{penalty}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon} instead.}
 }
 \value{
 An object of class "bp" which is a list with slots:
 \itemize{
 \item \code{potentials} The dual potentials from calculating the optimal transport distance
-\item \code{penalty} The value of the penalty parameter used in calculating the optimal transport distance
+\item \code{penalty} The value of \code{epsilon} used in calculating the optimal transport distance
 \item \code{cost_function} The cost function used to calculate the distances between units.
 \item \code{cost_alg} A character vector denoting if an \eqn{L_1}{L1} distance, a squared euclidean distance, or other distance metric was used.
 \item \code{p} The power to which the cost matrix was raised if not using a user supplied cost function.

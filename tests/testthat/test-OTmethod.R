@@ -610,3 +610,45 @@ testthat::test_that("EnergyBW cost gives the Euclidean energy distance", {
   testthat::expect_equal(as.numeric(causalOT:::energy_dist(ot3)),
                          0.5 * sum(mean_diff^2), tolerance = 1e-6)
 })
+
+testthat::test_that("ot_distance penalty is deprecated", {
+  causalOT:::torch_check()
+  set.seed(124123)
+  n <- 10
+  m <- 11
+  d <- 4
+  x <- matrix(stats::rnorm(n*d), n, d)
+  y <- matrix(stats::rnorm(m*d), m, d)
+  
+  # matrix method
+  testthat::expect_silent(ot1 <- ot_distance(x, y, epsilon = 10))
+  lifecycle::expect_deprecated(ot2 <- ot_distance(x, y, penalty = 10))
+  testthat::expect_identical(ot2, ot1)
+  
+  # by position
+  testthat::expect_silent(ot3 <- ot_distance(x, y, NULL, NULL, 10))
+  testthat::expect_identical(ot3, ot1)
+  
+  # both given
+  lifecycle::expect_deprecated(
+    testthat::expect_error(ot_distance(x, y, epsilon = 10, penalty = 10),
+                           "Give `epsilon` only")
+  )
+  
+  # causalWeights method
+  z <- rep(c(0, 1), each = 10)
+  x <- matrix(stats::rnorm(20*d), 20, d)
+  weights <- calc_weight(x = x, z = z, method = "Logistic", estimand = "ATT")
+  testthat::expect_silent(cw1 <- ot_distance(weights, epsilon = 10))
+  lifecycle::expect_deprecated(cw2 <- ot_distance(weights, penalty = 10))
+  testthat::expect_identical(cw2, cw1)
+  lifecycle::expect_deprecated(
+    testthat::expect_error(ot_distance(weights, epsilon = 10, penalty = 10),
+                           "Give `epsilon` only")
+  )
+  
+  # missing or NULL uses the cost diameter
+  testthat::expect_warning(cw3 <- ot_distance(weights), "epsilon")
+  testthat::expect_warning(cw4 <- ot_distance(weights, epsilon = NULL), "epsilon")
+  testthat::expect_identical(cw4, cw3)
+})

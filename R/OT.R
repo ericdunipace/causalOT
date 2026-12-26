@@ -1910,7 +1910,7 @@ loss_select <- function(ot, niter, tol) {
 #' @param x2 `NULL` or a matrix of the covariates in the second sample.
 #' @param a Empirical measure of the first sample. If NULL, assumes each observation gets equal mass. Ignored for objects of class causalWeights.
 #' @param b Empirical measure of the second sample. If NULL, assumes each observation gets equal mass. Ignored for objects of class causalWeights.
-#' @param penalty The penalty of the optimal transport distance to use. If missing or NULL, the function will try to guess a suitable value depending if debias is TRUE or FALSE.
+#' @param epsilon The entropic regularization of the transport plan. Larger values give a smoother plan but more bias. For objects of class causalWeights, if missing or NULL, the estimated cost diameter is used.
 #' @param p \eqn{L_p} distance metric power
 #' @param cost Supply your own cost function. Should take arguments `x1`, `x2`, and `p`.
 #' @param debias TRUE or FALSE. Should the debiased optimal transport distances be used.
@@ -1918,6 +1918,7 @@ loss_select <- function(ot, niter, tol) {
 #' @param diameter The diameter of the metric space, if known. Default is NULL.
 #' @param niter The maximum number of iterations for the Sinkhorn updates
 #' @param tol The tolerance for convergence
+#' @param penalty `r lifecycle::badge("deprecated")` Use `epsilon` instead.
 #'
 #' @return For objects of class matrix, numeric value giving the optimal transport distance. For objects of class causalWeights, results are returned as a list for before ('pre') and after adjustment ('post').
 #' @export
@@ -1928,12 +1929,12 @@ loss_select <- function(ot, niter, tol) {
 #' x <- matrix(stats::rnorm(10*5), 10, 5)
 #' z <- stats::rbinom(10, 1, 0.5)
 #' weights <- calc_weight(x = x, z = z, method = "Logistic", estimand = "ATT")
-#' ot1 <- ot_distance(x1 = weights, penalty = 100,
+#' ot1 <- ot_distance(x1 = weights, epsilon = 100,
 #' p = 2, debias = TRUE, online.cost = "auto",
 #' diameter = NULL)
 #' ot2<- ot_distance(x1 = x[z==0, ], x2 = x[z == 1,],
 #' a= weights@w0/sum(weights@w0), b = weights@w1,
-#'  penalty = 100, p = 2, debias = TRUE, online.cost = "auto", diameter = NULL)
+#'  epsilon = 100, p = 2, debias = TRUE, online.cost = "auto", diameter = NULL)
 #'
 #'  all.equal(ot1$post, ot2)
 #' }
@@ -1942,21 +1943,22 @@ ot_distance <- function(
   x2 = NULL,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-7
+  tol = 1e-7,
+  penalty = deprecated()
 ) {
   UseMethod("ot_distance")
 }
 
 # setGeneric("ot_distance", function(x1, x2 = NULL,
 #                                    a = NULL, b = NULL,
-#                                    penalty, p = 2,
+#                                    epsilon, p = 2,
 #                                    cost = NULL,
 #                                    debias = TRUE, online.cost = "auto",
 #                                    diameter = NULL,
@@ -1971,31 +1973,44 @@ ot_distance.causalWeights <- function(
   x2 = NULL,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-7
+  tol = 1e-7,
+  penalty = deprecated()
 ) {
   stopifnot(inherits(x1, "causalWeights"))
+
+  if (lifecycle::is_present(penalty)) {
+    lifecycle::deprecate_warn(
+      when = "2.0.0",
+      what = "ot_distance(penalty)",
+      with = "ot_distance(epsilon)"
+    )
+    if (!missing(epsilon)) {
+      stop("Give `epsilon` only; `penalty` is deprecated.")
+    }
+    epsilon <- penalty
+  }
 
   cw <- x1
   dh <- x1@data
 
-  if (missing(penalty) || is.na(penalty) || is.null(penalty)) {
+  if (missing(epsilon) || is.null(epsilon) || is.na(epsilon)) {
     warning(
-      "Penalty parameter not provided. Using estimated cost diameter as a penalty parameter."
+      "`epsilon` not provided. Using the estimated cost diameter as `epsilon`."
     )
     maxes <- apply(dh@x, 2, max)
     mins <- apply(dh@x, 2, min)
 
-    penalty <- 1 / p * sum((maxes - mins)^p)
+    epsilon <- 1 / p * sum((maxes - mins)^p)
   }
 
-  stopifnot(penalty > 0.0)
+  stopifnot(epsilon > 0.0)
 
   if (cw@estimand == "ATE") {
     x0 <- get_x0(dh)
@@ -2011,7 +2026,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = a0_init,
       b = b,
-      epsilon = penalty,
+      epsilon = epsilon,
       cost = cost,
       p = p,
       debias = debias,
@@ -2023,7 +2038,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = a1_init,
       b = b,
-      epsilon = penalty,
+      epsilon = epsilon,
       cost = cost,
       p = p,
       debias = debias,
@@ -2036,7 +2051,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = renormalize(cw@w0),
       b = b,
-      epsilon = penalty,
+      epsilon = epsilon,
       cost = cost,
       p = p,
       debias = debias,
@@ -2048,7 +2063,7 @@ ot_distance.causalWeights <- function(
       y = x,
       a = renormalize(cw@w1),
       b = b,
-      epsilon = penalty,
+      epsilon = epsilon,
       cost = cost,
       p = p,
       debias = debias,
@@ -2082,7 +2097,7 @@ ot_distance.causalWeights <- function(
     y = x1,
     a = a_init,
     b = b_init,
-    epsilon = penalty,
+    epsilon = epsilon,
     cost = cost,
     p = p,
     debias = debias,
@@ -2095,7 +2110,7 @@ ot_distance.causalWeights <- function(
     y = x1,
     a = renormalize(cw@w0),
     b = renormalize(cw@w1),
-    epsilon = penalty,
+    epsilon = epsilon,
     cost = cost,
     p = p,
     debias = debias,
@@ -2114,21 +2129,34 @@ ot_dist_default <- function(
   x2,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-7
+  tol = 1e-7,
+  penalty = deprecated()
 ) {
+  if (lifecycle::is_present(penalty)) {
+    lifecycle::deprecate_warn(
+      when = "2.0.0",
+      what = "ot_distance(penalty)",
+      with = "ot_distance(epsilon)"
+    )
+    if (!missing(epsilon)) {
+      stop("Give `epsilon` only; `penalty` is deprecated.")
+    }
+    epsilon <- penalty
+  }
+
   ot <- OT$new(
     x = x1,
     y = x2,
     a = a,
     b = b,
-    epsilon = penalty,
+    epsilon = epsilon,
     cost = cost,
     p = p,
     debias = debias,

@@ -9,7 +9,7 @@
 \method{summary}{causalWeights}(
   object,
   r_eff = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
@@ -17,7 +17,8 @@
   diameter = NULL,
   niter = 1000,
   tol = 1e-07,
-  ...
+  ...,
+  penalty = deprecated()
 )
 
 \method{print}{summary_causalWeights}(x, ...)
@@ -29,7 +30,7 @@
 
 \item{r_eff}{The r_eff used in the PSIS calculation. See \code{\link[=PSIS_diag]{PSIS_diag()}}}
 
-\item{penalty}{The penalty parameter to use}
+\item{epsilon}{The entropic regularization of the optimal transport distances. If missing or NULL, the estimated cost diameter is used. See \code{\link[=ot_distance]{ot_distance()}}}
 
 \item{p}{The power of the Lp distance to use. Overridden by argument \code{cost.}}
 
@@ -46,6 +47,8 @@
 \item{tol}{the tolerance for convergence for the optimal transport distances}
 
 \item{...}{Not used}
+
+\item{penalty}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon} instead.}
 
 \item{x}{an object of class "summary_causalWeights"}
 }

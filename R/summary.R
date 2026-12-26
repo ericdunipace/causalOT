@@ -4,7 +4,7 @@ setOldClass("summary_causalWeights")
 #'
 #' @param object an object of class [causalWeights][causalOT::causalWeights-class]
 #' @param r_eff The r_eff used in the PSIS calculation. See [PSIS_diag()][PSIS_diag()]
-#' @param penalty The penalty parameter to use 
+#' @param epsilon The entropic regularization of the optimal transport distances. If missing or NULL, the estimated cost diameter is used. See [ot_distance()][ot_distance()]
 #' @param p The power of the Lp distance to use. Overridden by argument `cost.`
 #' @param cost A user supplied cost function. Should take arguments `x1`, `x2`, `p`.
 #' @param debias Should debiased optimal transport distances be used. TRUE or FALSE
@@ -13,6 +13,7 @@ setOldClass("summary_causalWeights")
 #' @param niter the number of iterations to run the optimal transport distances
 #' @param tol the tolerance for convergence for the optimal transport distances
 #' @param ... passed to [PSIS_diag()][PSIS_diag()]
+#' @param penalty `r lifecycle::badge("deprecated")` Use `epsilon` instead.
 #'
 #' @return The summary method returns an object of class "summary_causalWeights".
 #' @export
@@ -34,20 +35,33 @@ setOldClass("summary_causalWeights")
 #' plot(s)
 #' }
 summary.causalWeights <- function(object, r_eff = NULL, 
-                                  penalty, p = 2, cost = NULL, 
+                                  epsilon, p = 2, cost = NULL, 
                                   debias = TRUE, online.cost = "auto", 
                                   diameter = NULL, niter = 1000, 
-                                  tol = 1e-07, ...) {
+                                  tol = 1e-07, ..., 
+                                  penalty = deprecated()) {
   
   stopifnot(inherits(object, "causalWeights"))
-  if ( missing(penalty) || is.null(penalty) ) { 
-    penalty <- NA_real_
+  if (lifecycle::is_present(penalty)) {
+    lifecycle::deprecate_warn(
+      when = "2.0.0",
+      what = "summary.causalWeights(penalty)",
+      with = "summary.causalWeights(epsilon)",
+      user_env = globalenv()
+    )
+    if (!missing(epsilon)) {
+      stop("Give `epsilon` only; `penalty` is deprecated.")
+    }
+    epsilon <- penalty
+  }
+  if ( missing(epsilon) || is.null(epsilon) ) { 
+    epsilon <- NA_real_
   }
   
   # run diagnostic functions
   psis <- PSIS_diag(object, r_eff, ...)
   mb   <- mean_balance_diagnostic(object)
-  ot   <- ot_distance(object, penalty = penalty, p = p,
+  ot   <- ot_distance(object, epsilon = epsilon, p = p,
                       cost = cost, debias = debias, online.cost = online.cost,
                       diameter = diameter, niter = niter, tol = tol)
   
@@ -334,7 +348,7 @@ plot.summary_causalWeights <- function(x, ...) {
 #' 
 #' @param x A [causalOT::causalWeights-class] object
 #' @param r_eff The \eqn{r_\text{eff}} to use for the [causalOT::PSIS_diag()] function.
-#' @param penalty The penalty of the optimal transport distance to use. If missing or NULL, the function will try to guess a suitable value depending if debias is TRUE or FALSE.
+#' @param epsilon The entropic regularization of the optimal transport distances. If missing or NULL, the estimated cost diameter is used.
 #' @param p \eqn{L_p} distance metric power
 #' @param cost Supply your own cost function. Should take arguments `x1`, `x2`, and `p`.
 #' @param debias TRUE or FALSE. Should the debiased optimal transport distances be used.
@@ -343,6 +357,7 @@ plot.summary_causalWeights <- function(x, ...) {
 #' @param niter The maximum number of iterations for the Sinkhorn updates
 #' @param tol The tolerance for convergence
 #' @param ... Not used at this time
+#' @param penalty `r lifecycle::badge("deprecated")` Use `epsilon` instead.
 #' 
 #' @details The plot method first calls summary.causalWeights on the causalWeights object. Then plots the diagnostics from that summary object.
 #' 
@@ -351,9 +366,9 @@ plot.summary_causalWeights <- function(x, ...) {
 #' @return The plot method returns an invisible object of class summary_causalWeights.
 #' @export
 #' @method plot causalWeights
-plot.causalWeights <- function(x, r_eff = NULL, penalty, p = 2, cost = NULL, 
+plot.causalWeights <- function(x, r_eff = NULL, epsilon, p = 2, cost = NULL, 
                                debias = TRUE, online.cost = "auto", diameter = NULL, niter = 1000, 
-                               tol = 1e-07, ...) {
+                               tol = 1e-07, ..., penalty = deprecated()) {
   object   <- x
   mc <- match.call()
   mc[[1]] <- quote(summary.causalWeights)

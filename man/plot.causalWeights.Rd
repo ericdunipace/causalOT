@@ -7,7 +7,7 @@
 \method{plot}{causalWeights}(
   x,
   r_eff = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
@@ -15,7 +15,8 @@
   diameter = NULL,
   niter = 1000,
   tol = 1e-07,
-  ...
+  ...,
+  penalty = deprecated()
 )
 }
 \arguments{
@@ -23,7 +24,7 @@
 
 \item{r_eff}{The \eqn{r_\text{eff}} to use for the \code{\link[=PSIS_diag]{PSIS_diag()}} function.}
 
-\item{penalty}{The penalty of the optimal transport distance to use. If missing or NULL, the function will try to guess a suitable value depending if debias is TRUE or FALSE.}
+\item{epsilon}{The entropic regularization of the optimal transport distances. If missing or NULL, the estimated cost diameter is used.}
 
 \item{p}{\eqn{L_p} distance metric power}
 
@@ -40,6 +41,8 @@
 \item{tol}{The tolerance for convergence}
 
 \item{...}{Not used at this time}
+
+\item{penalty}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon} instead.}
 }
 \value{
 The plot method returns an invisible object of class summary_causalWeights.

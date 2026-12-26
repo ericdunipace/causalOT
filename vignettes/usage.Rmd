@@ -175,7 +175,7 @@ bp <- barycentric_projection(formula = "y ~ x + z",
         data = df,
         weights = weights,
         separate.samples.on = "z",
-        penalty = 0.01,
+        epsilon = 0.01,
         cost_function = NULL,
         p = 2,
         debias = FALSE,
@@ -214,7 +214,7 @@ tau_hat_bp <- estimate_effect(causalWeights = weights,
                            normalize.weights = TRUE,
                       # special args for barycentric_projection
                            separate.samples.on = "z",
-                           penalty = 0.01,
+                           epsilon = 0.01,
                            cost_function = NULL,
                            p = 3,
                            debias = FALSE,
@@ -326,12 +326,12 @@ Before weighting, distributional balance looks poor:
 # controls
 ot_distance(x1 = hainmueller$get_x0(), x2 = hainmueller$get_x(),
               a = NULL, b = rep(1/512,512),
-              p = 2, penalty = 1e3, debias = TRUE)
+              p = 2, epsilon = 1e3, debias = TRUE)
 #> [1] 0.5311378
 #treated
 ot_distance(x1 = hainmueller$get_x1(), x2 = hainmueller$get_x(),
               a = NULL, b = rep(1/512,512),
-              p = 2, penalty = 1e3, debias = TRUE)
+              p = 2, epsilon = 1e3, debias = TRUE)
 #> [1] 0.4612781
 ```
 
@@ -341,19 +341,19 @@ But after weighting, it looks much better!
 # controls
 ot_distance(x1 = hainmueller$get_x0(), x2 = hainmueller$get_x(),
               a = weights@w0, b = rep(1/512,512),
-              p = 2, penalty = 1e3, debias = TRUE)
+              p = 2, epsilon = 1e3, debias = TRUE)
 #> [1] 0.003670398
 # treated
 ot_distance(x1 = hainmueller$get_x1(), x2 = hainmueller$get_x(),
               a = weights@w1, b = rep(1/512,512),
-              p = 2, penalty = 1e3, debias = TRUE)
+              p = 2, epsilon = 1e3, debias = TRUE)
 #> [1] 0.002123788
 ```
 After Causal Optimal Transport, the distributions are *much* more similar.
 We can also simply feed the output of calc_weight directly into the `ot_distance` function:
 
 ```r
-ot_distance(x1 = weights, p = 2, penalty = 1e3, debias = TRUE)
+ot_distance(x1 = weights, p = 2, epsilon = 1e3, debias = TRUE)
 #> $pre
 #>   control   treated 
 #> 0.5311378 0.4612781 
@@ -368,7 +368,7 @@ Finally, we can construct a summary of the optimal transport distances, Pareto k
 
 
 ```r
-summarized_cw <- summary(weights, penalty = 1000)
+summarized_cw <- summary(weights, epsilon = 1000)
 ```
 We can then print the object to the screen:
 

@@ -13,14 +13,15 @@ ot_distance(
   x2 = NULL,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-07
+  tol = 1e-07,
+  penalty = deprecated()
 )
 
 \method{ot_distance}{causalWeights}(
@@ -28,14 +29,15 @@ ot_distance(
   x2 = NULL,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-07
+  tol = 1e-07,
+  penalty = deprecated()
 )
 
 \method{ot_distance}{matrix}(
@@ -43,14 +45,15 @@ ot_distance(
   x2,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-07
+  tol = 1e-07,
+  penalty = deprecated()
 )
 
 \method{ot_distance}{array}(
@@ -58,14 +61,15 @@ ot_distance(
   x2,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-07
+  tol = 1e-07,
+  penalty = deprecated()
 )
 
 \method{ot_distance}{torch_tensor}(
@@ -73,14 +77,15 @@ ot_distance(
   x2,
   a = NULL,
   b = NULL,
-  penalty,
+  epsilon,
   p = 2,
   cost = NULL,
   debias = TRUE,
   online.cost = "auto",
   diameter = NULL,
   niter = 1000,
-  tol = 1e-07
+  tol = 1e-07,
+  penalty = deprecated()
 )
 }
 \arguments{
@@ -92,7 +97,7 @@ ot_distance(
 
 \item{b}{Empirical measure of the second sample. If NULL, assumes each observation gets equal mass. Ignored for objects of class causalWeights.}
 
-\item{penalty}{The penalty of the optimal transport distance to use. If missing or NULL, the function will try to guess a suitable value depending if debias is TRUE or FALSE.}
+\item{epsilon}{The entropic regularization of the transport plan. Larger values give a smoother plan but more bias. For objects of class causalWeights, if missing or NULL, the estimated cost diameter is used.}
 
 \item{p}{\eqn{L_p} distance metric power}
 
@@ -107,6 +112,8 @@ ot_distance(
 \item{niter}{The maximum number of iterations for the Sinkhorn updates}
 
 \item{tol}{The tolerance for convergence}
+
+\item{penalty}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon} instead.}
 }
 \value{
 For objects of class matrix, numeric value giving the optimal transport distance. For objects of class causalWeights, results are returned as a list for before ('pre') and after adjustment ('post').
@@ -130,12 +137,12 @@ if ( torch::torch_is_installed()) {
 x <- matrix(stats::rnorm(10*5), 10, 5)
 z <- stats::rbinom(10, 1, 0.5)
 weights <- calc_weight(x = x, z = z, method = "Logistic", estimand = "ATT")
-ot1 <- ot_distance(x1 = weights, penalty = 100,
+ot1 <- ot_distance(x1 = weights, epsilon = 100,
 p = 2, debias = TRUE, online.cost = "auto",
 diameter = NULL)
 ot2<- ot_distance(x1 = x[z==0, ], x2 = x[z == 1,],
 a= weights@w0/sum(weights@w0), b = weights@w1,
- penalty = 100, p = 2, debias = TRUE, online.cost = "auto", diameter = NULL)
+ epsilon = 100, p = 2, debias = TRUE, online.cost = "auto", diameter = NULL)
 
  all.equal(ot1$post, ot2)
 }

@@ -278,3 +278,36 @@ testthat::test_that("barycentric_projection works, p = 3", {
   testthat::expect_equivalent(df$y, predict_debias)
 })
 
+
+testthat::test_that("barycentric_projection penalty is deprecated", {
+  causalOT:::torch_check()
+  set.seed(23483)
+  n <- 20
+  d <- 3
+  x <- matrix(stats::rnorm(n*d), n, d)
+  z <- rep(c(0, 1), each = 10)
+  y <- stats::rnorm(n)
+  weights <- calc_weight(x = x, z = z, method = "Logistic", estimand = "ATE")
+  df <- data.frame(y = y, z = z, x)
+  
+  testthat::expect_silent(fit1 <- barycentric_projection(y ~ ., data = df, weights = weights, epsilon = 0.5))
+  lifecycle::expect_deprecated(fit2 <- barycentric_projection(y ~ ., data = df, weights = weights, penalty = 0.5))
+  testthat::expect_equal(fit1$penalty, 0.5)
+  testthat::expect_identical(fit2$penalty, fit1$penalty)
+  testthat::expect_identical(fit2$potentials, fit1$potentials)
+  
+  # both given
+  lifecycle::expect_deprecated(
+    testthat::expect_error(barycentric_projection(y ~ ., data = df, weights = weights, epsilon = 0.5, penalty = 0.5),
+                           "Give `epsilon` only")
+  )
+  
+  # through estimate_effect
+  tau1 <- estimate_effect(weights, y = y, model.function = barycentric_projection,
+                          separate.samples.on = "z", epsilon = 0.5)
+  lifecycle::expect_deprecated(
+    tau2 <- estimate_effect(weights, y = y, model.function = barycentric_projection,
+                            separate.samples.on = "z", penalty = 0.5)
+  )
+  testthat::expect_identical(tau2@estimate, tau1@estimate)
+})

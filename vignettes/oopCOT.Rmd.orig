@@ -599,9 +599,9 @@ info$balance.function.differences
 It appears that all of our balance functions are less than the desired tolerance. Finally, the optimal transport distance between treatments 1 and 2 is also improved:
 ``` {r, cache = TRUE}
 c(initial = ot_distance(m_1$x, m_2$x, 
-            a = m_1$init_weights, b = m_2$init_weights, penalty = 1),
+            a = m_1$init_weights, b = m_2$init_weights, epsilon = 1),
 final = ot_distance(m_1$x, m_2$x, 
-            a = m_1$weights, b = m_2$weights, penalty = 1))
+            a = m_1$weights, b = m_2$weights, epsilon = 1))
 
 ```
 
