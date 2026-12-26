@@ -20,7 +20,7 @@ COT <- R6::R6Class(
       lambda_selector_control = "list",
       nboot = "integer",
       gridInit = function(...) {
-        private$optimizer$penalty$lambda
+        private$optimizer$hyperparameters$epsilon
       },
       rbf_path_eligibility = function() {
         private$optimizer$rbf_path_eligibility()
@@ -29,16 +29,16 @@ COT <- R6::R6Class(
       rbf_shared_scores = function() private$optimizer$rbf_shared_scores(),
       grid_search = function(.rbf.eligible = NULL, .rbf.shared = NULL, ...) {
         private$optimizer$choose_hyperparameters(
-          n_boot_lambda = self$nboot,
+          n_boot_epsilon = self$nboot,
           n_boot_delta = self$nboot,
-          lambda_bootstrap = self$lambda_bootstrap,
+          epsilon_bootstrap = self$lambda_bootstrap,
           lambda.selector = self$lambda_selector,
           lambda.selector.control = self$lambda_selector_control,
           .rbf.eligible = .rbf.eligible,
           .rbf.shared = .rbf.shared
         )
 
-        lambda <- private$optimizer$selected_lambda
+        lambda <- private$optimizer$selected_epsilon
         if (
           length(private$optimizer$selected_delta) == 1 &&
             is.numeric(private$optimizer$selected_delta)
@@ -60,7 +60,7 @@ COT <- R6::R6Class(
             weight = self$weights,
             penalty = c(lambda = lambda, delta = delta),
             metric = private$optimizer$info()$hyperparam.metrics,
-            penalty.grid = private$optimizer$penalty
+            penalty.grid = self$hyperparameters
           )
         )
       },
@@ -255,7 +255,10 @@ COT <- R6::R6Class(
           names(options$solve.options) %in% solve_arg_names
         ]
 
+        # lambda is called epsilon in the OT layer
         names_args <- names(options)
+        names_args[names_args == "lambda"] <- "epsilon"
+        names(options) <- names_args
         optim_args_names <- names(formals(private$optimizer$setup_arguments))
         opt_args <- options[match(optim_args_names, names_args, nomatch = 0L)]
         do.call(private$optimizer$setup_arguments, opt_args)
@@ -280,15 +283,10 @@ COT <- R6::R6Class(
           private$source$weights <- value
         }
       },
-      penalty = function(value) {
-        if (missing(value)) {
-          return(private$optimizer$penalty)
-        } else {
-          stopifnot(is.list(value))
-          stopifnot(all(names(value) %in% c("lambda", "delta")))
-          stopifnot(all(c("lambda", "delta") %in% names(value)))
-          private$optimizer$penalty <- value
-        }
+      # reported as lambda, the name used in cotOptions()
+      hyperparameters = function() {
+        hyper <- private$optimizer$hyperparameters
+        return(list(lambda = hyper$epsilon, delta = hyper$delta))
       }
     )
   },
@@ -313,7 +311,9 @@ COT <- R6::R6Class(
 # COT options function
 #' Options available for the COT method
 #'
-#' @param lambda The entropy penalty in solver cost units. The default,
+#' @param lambda The entropy penalty in solver cost units. This is the
+#'   `epsilon` of the optimal transport distance in [ot_distance()] and
+#'   [OTProblem()]. The default,
 #'   `"auto"`, selects one positive value before fitting by predicting binary
 #'   treatment from pooled covariates. A numeric scalar or vector specifies
 #'   fixed candidates and `NULL` fits a default grid. `"auto"` requires
@@ -950,9 +950,9 @@ balanceDistributions <- function(source, target, a, b, method, options) {
       b = b,
       options = options
     )
-    penalty <- prob$penalty
-    options["lambda"] <- list(penalty$lambda)
-    options["delta"] <- list(penalty$delta)
+    hyper <- prob$hyperparameters
+    options["lambda"] <- list(hyper$lambda)
+    options["delta"] <- list(hyper$delta)
   } else {
     stop("Method not found in function balanceDistributions.")
   }

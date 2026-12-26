@@ -53,11 +53,11 @@ testthat::test_that("auto falls back to the bootstrap selector when the RBF rule
     causalOT:::Measure(x = x, adapt = "weights"),
     causalOT:::Measure(x = y, adapt = "none")
   )
-  ot$setup_arguments(lambda = c(10, 1), p = 3, cost.online = "tensorized")
+  ot$setup_arguments(epsilon = c(10, 1), p = 3, cost.online = "tensorized")
   ot$solve(niter = 3L, tol = 1e-2, torch_optim = torch::optim_rmsprop,
            torch_args = list(lr = 1e-2))
   # three iterations leave the fits unconverged, which warns
-  suppressWarnings(ot$choose_hyperparameters(n_boot_lambda = 2L))
+  suppressWarnings(ot$choose_hyperparameters(n_boot_epsilon = 2L))
 
   info <- ot$info()$hyperparam.metrics
   testthat::expect_equal(info$lambda.selector, "bootstrap")
@@ -110,7 +110,7 @@ testthat::test_that("bootstrap selector picks the smallest bootstrap score", {
   m2 <- causalOT:::Measure(x = y, adapt = "none")
   ot <- causalOT:::OTProblem(m1, m2)
   ot$setup_arguments(
-    lambda = c(10, 1),
+    epsilon = c(10, 1),
     debias = TRUE,
     cost.online = "tensorized",
     polish = "auto"
@@ -123,17 +123,17 @@ testthat::test_that("bootstrap selector picks the smallest bootstrap score", {
   )
 
   priv <- ot$.__enclos_env__$private
-  lambda_input <- priv$penalty_input_list$lambda
+  lambda_input <- priv$hyper_input_list$epsilon
 
   set.seed(777)
   ot$choose_hyperparameters(
-    n_boot_lambda = 1L,
+    n_boot_epsilon = 1L,
     lambda.selector = "bootstrap"
   )
 
   metrics <- ot$info()$hyperparam.metrics$lambda
   testthat::expect_equal(
-    ot$selected_lambda,
+    ot$selected_epsilon,
     lambda_input[[which.min(metrics)[1L]]]
   )
   testthat::expect_equal(
@@ -276,7 +276,7 @@ testthat::test_that("bootstrap selector scores the candidate weights, not the fi
   spiky[[add]] <- torch::torch_tensor(spiky_w / sum(spiky_w), dtype = dtype)
 
   for (lambda_boot in c(Inf, 1)) {
-    priv$set_lambda(lambda_boot)
+    priv$set_epsilon(lambda_boot)
     set.seed(2)
     torch::torch_manual_seed(2)
     boot <- priv$draw_boot_measure()
@@ -317,7 +317,7 @@ testthat::test_that("bootstrap selector renormalizes the bootstrapped candidate 
   spiky_w <- spiky_w / sum(spiky_w)
   spiky[[add]] <- torch::torch_tensor(spiky_w, dtype = torch::torch_float64())
 
-  priv$set_lambda(Inf)
+  priv$set_epsilon(Inf)
   set.seed(2)
   boot <- priv$draw_boot_measure()
   a <- spiky_w * as.numeric(boot[[add]])

@@ -209,7 +209,7 @@ test_that('polished fits converge, keep exact zeros, and return float64 weights'
     entry <- info$polish[['2']][[1]]
     expect_named(entry, c('status', 'iterations', 'sinkhorn_floor_hit'))
     expect_true(entry$status %in% c('refined', 'already_optimal'))
-    if (fit_optimizer(cot)$selected_lambda == 2) {
+    if (fit_optimizer(cot)$selected_epsilon == 2) {
       expect_equal(cot$weights, reference, tolerance = 1e-6)
     }
     expect_type(cot$weights, 'double')
@@ -397,7 +397,7 @@ test_that('out-of-scope fits are skipped and retain the solver flag', {
     expect_identical(info$reason[[1]][[1]], 'gap unavailable')
     expect_match(info$polish[[1]][[1]]$status, '^skipped: .*debiased')
     expect_silent(fit_optimizer(cot)$choose_hyperparameters(
-      n_boot_lambda = 0,
+      n_boot_epsilon = 0,
       n_boot_delta = 0
     ))
   }
@@ -435,11 +435,11 @@ test_that('numerical failures store NA, are excluded from selection, and all-fai
   optimizer <- fit_optimizer(cot)
   for (selector in c('bootstrap', 'auto')) {
     suppressWarnings(optimizer$choose_hyperparameters(
-      n_boot_lambda = 1,
+      n_boot_epsilon = 1,
       n_boot_delta = 0,
       lambda.selector = selector
     ))
-    expect_equal(optimizer$selected_lambda, 2)
+    expect_equal(optimizer$selected_epsilon, 2)
   }
   expect_match(optimizer$info()$hyperparam.metrics$lambda.note, 'Excluded.*4')
   for (lambda in list(c(4, 2), 2)) {
@@ -478,12 +478,12 @@ test_that('unpolished selection warns only when phase 1 ran out of iterations', 
   })
   expect_no_warning(
     fit_optimizer(cot)$choose_hyperparameters(
-      n_boot_lambda = 1,
+      n_boot_epsilon = 1,
       n_boot_delta = 0,
       lambda.selector = 'bootstrap'
     )
   )
-  expect_equal(fit_optimizer(cot)$selected_lambda, 4)
+  expect_equal(fit_optimizer(cot)$selected_epsilon, 4)
   expect_false(fit_optimizer(cot)$info()$converged[['4']][[1]])
 
   # phase 1 hit niter: warn once
@@ -507,7 +507,7 @@ test_that('unpolished selection warns only when phase 1 ran out of iterations', 
   warnings <- character()
   withCallingHandlers(
     fit_optimizer(cot)$choose_hyperparameters(
-      n_boot_lambda = 1,
+      n_boot_epsilon = 1,
       n_boot_delta = 0,
       lambda.selector = 'bootstrap'
     ),
@@ -516,7 +516,7 @@ test_that('unpolished selection warns only when phase 1 ran out of iterations', 
       invokeRestart('muffleWarning')
     }
   )
-  expect_equal(fit_optimizer(cot)$selected_lambda, 4)
+  expect_equal(fit_optimizer(cot)$selected_epsilon, 4)
   expect_length(warnings, 1L)
   expect_match(warnings, 'not converged \\(niter.*gap/D')
 })

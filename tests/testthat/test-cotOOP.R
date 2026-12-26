@@ -224,7 +224,7 @@ testthat::test_that("OTProblem tests",{
     ot_bary$solve(niter = 1, tol = 1e-4)
   )
   
-  testthat::expect_warning(ot_bary$setup_arguments(lambda = 10, debias = TRUE))
+  testthat::expect_warning(ot_bary$setup_arguments(epsilon = 10, debias = TRUE))
   
   # debugonce(ot_bary$solve)
   # needs lr about 1e-1
@@ -249,7 +249,7 @@ testthat::test_that("weights adapatiation", {
   ot <- OTProblem(m1, m2)
   
   # debugonce(ot$setup_arguments)
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   
   # debugonce(ot$solve)
   # Rprof(tmp<-tempfile())
@@ -286,9 +286,9 @@ testthat::test_that("weights adapatiation", {
   ot <- OTProblem(m1, m2)
   
   # debugonce(ot$setup_arguments)
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   
-  old_delta <- ot$penalty$delta
+  old_delta <- ot$hyperparameters$delta
   
   ot$.__enclos_env__$private$set_delta(5)
   adds <- ls(ot$.__enclos_env__$private$target_objects)
@@ -297,14 +297,14 @@ testthat::test_that("weights adapatiation", {
   
   # debugonce(ot$.__enclos_env__$private$balance_function_check)
   ot$.__enclos_env__$private$delta_values_setup(run.quick=FALSE, osqp_args = NULL)
-  testthat::expect_equal(ot$penalty$delta, old_delta)
+  testthat::expect_equal(ot$hyperparameters$delta, old_delta)
   
   # debugonce(ot$.__enclos_env__$private$balance_function_check)
   ot$.__enclos_env__$private$delta_values_setup(run.quick=TRUE, osqp_args = NULL)
   to_names <- ls(ot$.__enclos_env__$private$target_objects)
   testthat::expect_equal(ot$.__enclos_env__$private$target_objects[[to_names[[1L]]]]$delta, 1e-04)
   testthat::expect_equal(ot$.__enclos_env__$private$target_objects[[to_names[[2L]]]]$delta, 1e-04)
-  testthat::expect_true(is.na(ot$.__enclos_env__$private$penalty_list$delta))
+  testthat::expect_true(is.na(ot$.__enclos_env__$private$hyper_list$delta))
  
   # debugonce(ot$solve)
   # Rprof(tmp<-tempfile())
@@ -326,7 +326,7 @@ testthat::test_that("weights adapatiation", {
   
   # debugonce(ot$choose_hyperparameters)
   ot$choose_hyperparameters()
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   info <- ot$info()
   testthat::expect_named(info)
   testthat::expect_true(all(names(info) %in% c("loss", "hyperparam.metrics", 
@@ -334,13 +334,13 @@ testthat::test_that("weights adapatiation", {
                                                "sinkhorn_floor_hit", "sinkhorn_evals")))
   testthat::expect_true(all(info$iterations==1))
   
-  testthat::expect_warning(ot$choose_hyperparameters(n_boot_lambda = 1L))
+  testthat::expect_warning(ot$choose_hyperparameters(n_boot_epsilon = 1L))
   
   mt <- Measure(x = z)
   m1 <- Measure(x = x, target.values = colMeans(z), adapt = "weights")
   m2 <- Measure(x = y,  target.values = colMeans(z), adapt = "weights")
   ot <- OTProblem(m1, m2)
-  ot$setup_arguments(lambda = c(1, 10))
+  ot$setup_arguments(epsilon = c(1, 10))
   
   # debugonce(ot$solve)
   testthat::expect_warning(ot$solve(niter = 1L, tol = 1e-7,
@@ -350,9 +350,9 @@ testthat::test_that("weights adapatiation", {
                              max_eval = 1L,
                              history_size = 5)))
   # debugonce(ot$choose_hyperparameters)
-  ot$choose_hyperparameters(n_boot_lambda = 10L, n_boot_delta  = 10L)
+  ot$choose_hyperparameters(n_boot_epsilon = 10L, n_boot_delta  = 10L)
   
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   info <- ot$info()
   testthat::expect_named(info)
   testthat::expect_true(all(names(info) %in% c("loss", "hyperparam.metrics", 
@@ -381,13 +381,13 @@ testthat::test_that("bary with muilt groups", {
   m4 <- Measure(x = y2, adapt = "weights")
   ot <- OTProblem(m1, mt) * 0.5 + OTProblem(m2, mt) * 0.5+ 
     OTProblem(m3,mt) * 0.5 + OTProblem(m4, mt) * 0.5
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   # debugonce(ot$solve)
   # ot$solve(niter = 100L, tol = 1e-5, torch_args = list(line_search_fn = "strong_wolfe"))
   testthat::expect_silent(ot$solve(niter = 1L, tol = 1e-3, torch_optim = torch::optim_rmsprop, torch_args = list(lr = 1e-5)))
   # debugonce(ot$choose_hyperparameters)
-  ot$choose_hyperparameters(n_boot_lambda = 2L)
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  ot$choose_hyperparameters(n_boot_epsilon = 2L)
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   
   # bary center also targeting a mean
   mt <- Measure(x = z, target.values = rep(0.25,2), adapt = "x")
@@ -398,10 +398,10 @@ testthat::test_that("bary with muilt groups", {
   ot <- OTProblem(m1, mt) * 0.5 + OTProblem(m2, mt) * 0.5+ 
     OTProblem(m3,mt) * 0.5 + OTProblem(m4, mt) * 0.5
   
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   ot$solve(niter = 1L, torch_optim = torch::optim_rmsprop, torch_args = list(lr = 1e-5))
-  ot$choose_hyperparameters(n_boot_lambda = 10)
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  ot$choose_hyperparameters(n_boot_epsilon = 10)
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   
   # frank-wolfe
   # without balance functions
@@ -416,14 +416,14 @@ testthat::test_that("bary with muilt groups", {
   ot <- OTProblem(m1, mt)+ OTProblem(m2,mt)
   
   # debugonce(ot$setup_arguments)
-  ot$setup_arguments(debias = TRUE, ot_niter = 50L, lambda = c(1e-3, 10, Inf))
+  ot$setup_arguments(debias = TRUE, ot_niter = 50L, epsilon = c(1e-3, 10, Inf))
   
   # debugonce(ot$solve)
   # debugonce(ot$.__enclos_env__$private$frankwolfe_step)
   ot$solve(niter = 1L, optimizer = "frank-wolfe", osqp_args = list(verbose = FALSE))
   # debugonce(ot$choose_hyperparameters)
-  ot$choose_hyperparameters(n_boot_lambda = 10L)
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  ot$choose_hyperparameters(n_boot_epsilon = 10L)
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   
   # with balance functions!
   mt <- Measure(x = z)
@@ -433,13 +433,13 @@ testthat::test_that("bary with muilt groups", {
   ot <- OTProblem(m1, mt)+ OTProblem(m2,mt)
   
   # debugonce(ot$setup_arguments)
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   
   # debugonce(ot$solve)
   # debugonce(ot$.__enclos_env__$private$frankwolfe_step)
   ot$solve(niter = 1L, optimizer = "frank-wolfe", osqp_args = list(verbose = FALSE))
-  ot$choose_hyperparameters(n_boot_lambda = 10L)
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  ot$choose_hyperparameters(n_boot_epsilon = 10L)
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   
   # with barycenter
   #dble opt expect error
@@ -448,7 +448,7 @@ testthat::test_that("bary with muilt groups", {
   m2 <- Measure(x = y,  target.values = colMeans(z), adapt = "weights")
   
   ot <- OTProblem(m1, mt)+ OTProblem(m2,mt)
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   # debugonce(ot$solve)
   testthat::expect_error(ot$solve(niter = 1L, optimizer = "frank-wolfe", osqp_args = list(verbose = FALSE)))
   #opt one at at time should work
@@ -456,7 +456,7 @@ testthat::test_that("bary with muilt groups", {
   m10 <- Measure(x = x, target.values = colMeans(z))
   m20 <- Measure(x = y,  target.values = colMeans(z))
   ot_z <- OTProblem(m1$detach(), mt)+ OTProblem(m2$detach(),mt)
-  ot_z$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot_z$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   # debugonce(ot_z$.__enclos_env__$private$torch_optim_step)
   ot_z$solve(niter = 1L, torch_optim = torch::optim_rmsprop)
   
@@ -465,10 +465,96 @@ testthat::test_that("bary with muilt groups", {
   testthat::expect_true(mt$requires_grad)
   
   ot <- OTProblem(m1, mt0)+ OTProblem(m2,mt0)
-  ot$setup_arguments(debias = TRUE, lambda = c(1, 10))
+  ot$setup_arguments(debias = TRUE, epsilon = c(1, 10))
   # debugonce(ot$solve)
   ot$solve(niter = 1L, optimizer = "frank-wolfe", osqp_args = list(verbose = FALSE))
-  ot$choose_hyperparameters(n_boot_lambda = 10L)
-  testthat::expect_true(is.numeric(ot$selected_lambda))
+  ot$choose_hyperparameters(n_boot_epsilon = 10L)
+  testthat::expect_true(is.numeric(ot$selected_epsilon))
   
+})
+
+testthat::test_that("OTProblem lambda and penalty names are deprecated", {
+  causalOT:::torch_check()
+  set.seed(124123)
+  n <- 10
+  m <- 11
+  d <- 2
+  x <- matrix(stats::rnorm(n*d), n, d)
+  y <- matrix(stats::rnorm(m*d), m, d)
+  
+  # setup_arguments
+  ot1 <- OTProblem(Measure(x = x, adapt = "weights"), Measure(x = y))
+  ot2 <- OTProblem(Measure(x = x, adapt = "weights"), Measure(x = y))
+  testthat::expect_silent(ot1$setup_arguments(epsilon = c(1, 10)))
+  lifecycle::expect_deprecated(ot2$setup_arguments(lambda = c(1, 10)))
+  testthat::expect_identical(ot1$hyperparameters$epsilon, c(10, 1))
+  testthat::expect_identical(ot2$hyperparameters, ot1$hyperparameters)
+  
+  # by position
+  ot3 <- OTProblem(Measure(x = x, adapt = "weights"), Measure(x = y))
+  testthat::expect_silent(ot3$setup_arguments(c(1, 10)))
+  testthat::expect_identical(ot3$hyperparameters, ot1$hyperparameters)
+  
+  # both given
+  lifecycle::expect_deprecated(
+    testthat::expect_error(ot3$setup_arguments(epsilon = 1, lambda = 1),
+                           "Give `epsilon` only")
+  )
+  
+  # penalty field
+  testthat::expect_named(ot1$hyperparameters, c("epsilon", "delta"))
+  lifecycle::expect_deprecated(pen <- ot1$penalty)
+  testthat::expect_identical(pen, ot1$hyperparameters)
+  
+  # choose_hyperparameters
+  ot1$solve(niter = 2L, torch_optim = torch::optim_rmsprop)
+  set.seed(23)
+  torch::torch_manual_seed(23)
+  suppressWarnings(
+    ot1$choose_hyperparameters(n_boot_epsilon = 3L, epsilon_bootstrap = 5,
+                               lambda.selector = "bootstrap")
+  )
+  metrics <- ot1$info()$hyperparam.metrics
+  selected <- ot1$selected_epsilon
+  
+  # same object, since the bootstrap draws depend on the measure addresses
+  set.seed(23)
+  torch::torch_manual_seed(23)
+  suppressWarnings(
+    lifecycle::expect_deprecated(
+      ot1$choose_hyperparameters(n_boot_lambda = 3L, epsilon_bootstrap = 5,
+                                 lambda.selector = "bootstrap")
+    )
+  )
+  testthat::expect_equal(ot1$info()$hyperparam.metrics, metrics, tolerance = 1e-5)
+  testthat::expect_identical(ot1$selected_epsilon, selected)
+  
+  set.seed(23)
+  torch::torch_manual_seed(23)
+  suppressWarnings(
+    lifecycle::expect_deprecated(
+      ot1$choose_hyperparameters(n_boot_epsilon = 3L, lambda_bootstrap = 5,
+                                 lambda.selector = "bootstrap")
+    )
+  )
+  testthat::expect_equal(ot1$info()$hyperparam.metrics, metrics, tolerance = 1e-5)
+  testthat::expect_identical(ot1$selected_epsilon, selected)
+  
+  # both given
+  lifecycle::expect_deprecated(
+    testthat::expect_error(
+      ot1$choose_hyperparameters(n_boot_epsilon = 3L, n_boot_lambda = 3L),
+      "Give `n_boot_epsilon` only")
+  )
+  lifecycle::expect_deprecated(
+    testthat::expect_error(
+      ot1$choose_hyperparameters(epsilon_bootstrap = 5, lambda_bootstrap = 5),
+      "Give `epsilon_bootstrap` only")
+  )
+  
+  # selected_lambda field
+  lifecycle::expect_deprecated(sel <- ot1$selected_lambda)
+  testthat::expect_identical(sel, ot1$selected_epsilon)
+  lifecycle::expect_deprecated(ot1$selected_lambda <- 4)
+  testthat::expect_identical(ot1$selected_epsilon, 4)
 })

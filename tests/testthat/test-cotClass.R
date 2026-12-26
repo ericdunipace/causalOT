@@ -19,10 +19,10 @@ testthat::test_that("COT objects form", {
   testthat::expect_silent(cot <- causalOT:::COT$new(source = x, target = y))
   testthat::expect_silent(cot$weights <- c(1, rep(0, n - 1)))
   testthat::expect_true(
-    length(cot$.__enclos_env__$private$optimizer$penalty$lambda) == 8
+    length(cot$.__enclos_env__$private$optimizer$hyperparameters$epsilon) == 8
   )
   testthat::expect_true(is.na(
-    cot$.__enclos_env__$private$optimizer$penalty$delta
+    cot$.__enclos_env__$private$optimizer$hyperparameters$delta
   ))
   testthat::expect_equal(as_numeric(cot$weights), c(1, rep(0, n - 1)))
   testthat::expect_silent(
@@ -731,4 +731,60 @@ testthat::test_that("cotOptions keeps a custom cost function", {
   testthat::expect_null(causalOT:::cotOptions()$cost.function)
   testthat::expect_null(causalOT:::cotOptions(cost.function = NA)$cost.function)
   testthat::expect_error(causalOT:::cotOptions(cost.function = "euclidean"), "must be a function")
+})
+
+testthat::test_that("COT passes a fixed lambda to the OT problem as epsilon", {
+  causalOT:::torch_check()
+  # COT itself should never use the deprecated names
+  rlang::local_options(lifecycle_verbosity = "error")
+  set.seed(234808)
+  n <- 15
+  m <- 13
+  d <- 3
+  x <- matrix(stats::rnorm(n * d), n, d)
+  y <- matrix(stats::rnorm(m * d), m, d)
+
+  # primal and dual solvers
+  for (solver in c("lbfgs", "mirror", "fixed_point")) {
+    cot <- causalOT:::COT$new(
+      source = x,
+      target = y,
+      options = list(lambda = 2, solver = solver)
+    )
+    ot <- cot$.__enclos_env__$private$optimizer
+    testthat::expect_equal(ot$hyperparameters$epsilon, 2)
+    testthat::expect_equal(cot$hyperparameters$lambda, 2)
+    testthat::expect_equal(cot$gridInit(), 2)
+  }
+
+  # a vector is not replaced by the default grid
+  cot <- causalOT:::COT$new(
+    source = x,
+    target = y,
+    options = list(lambda = c(2, 5))
+  )
+  testthat::expect_setequal(cot$hyperparameters$lambda, c(2, 5))
+
+  # NNM
+  cot <- causalOT:::COT$new(source = x, target = y, options = list(lambda = 0))
+  ot <- cot$.__enclos_env__$private$optimizer
+  testthat::expect_true(inherits(ot, "NNM"))
+  testthat::expect_equal(ot$.__enclos_env__$private$hyper_input_list$epsilon, 0)
+
+  # energy distance
+  cot <- causalOT:::COT$new(source = x, target = y, options = list(lambda = Inf))
+  testthat::expect_equal(cot$hyperparameters$lambda, Inf)
+
+  # reported as lambda in the weights
+  z <- c(rep(0, n), rep(1, m))
+  cw <- calc_weight(
+    x = rbind(x, y),
+    z = z,
+    estimand = "ATT",
+    method = "COT",
+    options = list(lambda = 2, niter = 5L, polish = "none")
+  )
+  testthat::expect_equal(cw@penalty[["lambda"]], 2)
+  testthat::expect_named(cw@info$penalty.grid, c("lambda", "delta"))
+  testthat::expect_equal(cw@info$penalty.grid$lambda, 2)
 })

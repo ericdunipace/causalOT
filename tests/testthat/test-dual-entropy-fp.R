@@ -10,7 +10,7 @@ defp_fixture <- function(n = 100L, seed = 1L, mult = 1, online = "tensorized") {
   source <- causalOT:::Measure(x, adapt = "weights", dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   target <- causalOT:::Measure(y, adapt = "none", dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::cotDualEntropyFixedPointTrain$new(source, target)
-  fit$setup_arguments(lambda = lambda, cost.online = online, ot_tol = 1e-8)
+  fit$setup_arguments(epsilon = lambda, cost.online = online, ot_tol = 1e-8)
   list(fit = fit, private = fit$.__enclos_env__$private, lambda = lambda, x = x, y = y)
 }
 
@@ -66,7 +66,7 @@ testthat::test_that("public routing preserves honest capped-fit diagnostics and 
   testthat::expect_equal(p$check_every, 1L)
   testthat::expect_identical(p$lambda_order, "descending")
   testthat::expect_equal(p$warm_start_mix, .1)
-  testthat::expect_equal(p$penalty_list$lambda, z$lambda * c(2, 1))
+  testthat::expect_equal(p$hyper_list$epsilon, z$lambda * c(2, 1))
   testthat::expect_false(inherits(p$opt, "optim_optimizer"))
   testthat::expect_true(all(unlist(p$reason_run) == "niter"))
 })
@@ -138,7 +138,7 @@ testthat::test_that("balance functions are rejected clearly", {
     target.values = c(2, 8), dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   target <- causalOT:::Measure(matrix(2:13, 6), adapt = "none", dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::cotDualEntropyFixedPointTrain$new(source, target)
-  testthat::expect_error(fit$setup_arguments(lambda = 1), "does not support balance functions")
+  testthat::expect_error(fit$setup_arguments(epsilon = 1), "does not support balance functions")
 })
 
 testthat::test_that("Anderson agrees with an independent base-R update", {
@@ -220,7 +220,7 @@ testthat::test_that("a sparse certified warm start is checked and returned exact
   source <- causalOT:::Measure(x, weights = a, adapt = "weights", dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   target <- causalOT:::Measure(x, weights = a, adapt = "none", dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::cotDualEntropyFixedPointTrain$new(source, target)
-  fit$setup_arguments(lambda = c(1, 2), cost.online = "tensorized", ot_tol = 1e-10)
+  fit$setup_arguments(epsilon = c(1, 2), cost.online = "tensorized", ot_tol = 1e-10)
   p <- fit$.__enclos_env__$private
   before <- as.numeric(p$pending_weights)
   # S = 0, so the gap threshold is ot_tol
@@ -251,7 +251,7 @@ testthat::test_that("the weight setter reconstructs a finite potential from exac
     testthat::expect_equal(as.numeric(z$fit$weights), mixed, tolerance = 1e-7)
     w <- z$private$parameters_get_set(clone = TRUE)
     testthat::expect_equal(as.numeric(w[[ls(w)[1L]]]), mixed, tolerance = 1e-7)
-    z$private$set_lambda(z$lambda / 10)
+    z$private$set_epsilon(z$lambda / 10)
     testthat::expect_identical(as.numeric(z$private$pending_weights), a)
     result <- z$private$optimization_loop(2L, 1e-6)
     testthat::expect_false(result$converged)
@@ -263,7 +263,7 @@ testthat::test_that("the weight setter reconstructs a finite potential from exac
 testthat::test_that("an iteration error restores phase_start before the next lambda", {
   z <- defp_fixture(n = 20L)
   p <- z$private
-  p$penalty_list$lambda <- p$penalty_input_list$lambda <- z$lambda * c(1, 2, 3)
+  p$hyper_list$epsilon <- p$hyper_input_list$epsilon <- z$lambda * c(1, 2, 3)
   starts <- list()
   checkpoint <- p$fp_checkpoint
   unlockBinding("fp_checkpoint", p)
@@ -318,7 +318,7 @@ testthat::test_that("native three-lambda paths agree with cold fits at the defau
     f$solve(fixed_point_lambda_order = order, fixed_point_warm_start_mix = mix)
     p <- f$.__enclos_env__$private$optimizer$.__enclos_env__$private
     testthat::expect_equal(p$warm_start_mix, mix)
-    testthat::expect_equal(p$penalty_list$lambda, sort(lambdas, decreasing = order == "descending"))
+    testthat::expect_equal(p$hyper_list$epsilon, sort(lambdas, decreasing = order == "descending"))
     testthat::expect_true(all(unlist(p$converged_run)))
     for (i in seq_along(lambdas)) {
       w <- p$weights_list[[as.character(lambdas[i])]][[1]]

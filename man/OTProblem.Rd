@@ -2,6 +2,7 @@
 % Please edit documentation in R/cotOOP.R
 \name{OTProblem}
 \alias{OTProblem}
+\alias{OTProblem_}
 \title{OTProblem}
 \usage{
 OTProblem(measure_1, measure_2, ...)
@@ -67,7 +68,7 @@ if (torch::torch_is_installed()) {
   print(ot)
 
   # Then you choose the hyperparameters
-  ot$setup_arguments(lambda = 1000)
+  ot$setup_arguments(epsilon = 1000)
 
   # then you can solve the objective function
   ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
@@ -238,7 +239,7 @@ if (torch::torch_is_installed()) {
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = 1000)
+ ot$setup_arguments(epsilon = 1000)
 }
 
 ## ------------------------------------------------
@@ -257,7 +258,7 @@ if (torch::torch_is_installed()) {
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = 1000)
+ ot$setup_arguments(epsilon = 1000)
  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
 }
 
@@ -277,9 +278,9 @@ if (torch::torch_is_installed()) {
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = c(1,1000))
+ ot$setup_arguments(epsilon = c(1,1000))
  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
- ot$choose_hyperparameters(n_boot_lambda = 2, n_boot_delta = 10, lambda_bootstrap = 100)
+ ot$choose_hyperparameters(n_boot_epsilon = 2, n_boot_delta = 10, epsilon_bootstrap = 100)
 
  # Fixed-support two-sample membership can be inferred. For overlapping
  # supports or composite objectives, supply pooled x, binary z, and
@@ -287,7 +288,7 @@ if (torch::torch_is_installed()) {
  x0 <- matrix(c(-2, -1, 0, 1), ncol = 1)
  x1 <- matrix(c(0, 1, 2, 3), ncol = 1)
  rbf <- OTProblem(Measure(x0, adapt = "weights"), Measure(x1))
- rbf$setup_arguments(lambda = c(.1, 1, 10))
+ rbf$setup_arguments(epsilon = c(.1, 1, 10))
  rbf$solve(niter = 2)
  rbf$choose_hyperparameters(lambda.selector = "auto")
  rbf$info()$hyperparam.metrics$lambda.details
@@ -310,7 +311,7 @@ if (torch::torch_is_installed()) {
 
     \item{\code{selected_delta}}{the delta value selected after \code{choose_hyperparameters}}
 
-    \item{\code{selected_lambda}}{the lambda value selected after \code{choose_hyperparameters}}
+    \item{\code{selected_epsilon}}{the epsilon value selected after \code{choose_hyperparameters}}
 
     \item{\code{polished_weights}}{Float64 source weights of the selected fit when
 it was polished, otherwise \code{NULL}.}
@@ -322,7 +323,11 @@ it was polished, otherwise \code{NULL}.}
   \describe{
     \item{\code{loss}}{Prints the current value of the objective. Only available after the solve method has been run}
 
-    \item{\code{penalty}}{Returns a list of the lambda and delta penalities that will be iterated through. To set these values, use the \code{setup_arguments} function.}
+    \item{\code{hyperparameters}}{Returns a list of the epsilon and delta values that will be iterated through. To set these values, use the \code{setup_arguments} function.}
+
+    \item{\code{penalty}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{hyperparameters} instead.}
+
+    \item{\code{selected_lambda}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{selected_epsilon} instead.}
   }
   \if{html}{\out{</div>}}
 }
@@ -621,7 +626,7 @@ if (torch::torch_is_installed()) {
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{OTProblem$setup_arguments(
-  lambda,
+  epsilon,
   delta,
   grid.length = 7L,
   cost.function = NULL,
@@ -633,14 +638,16 @@ if (torch::torch_is_installed()) {
   ot_tol = 0.001,
   polish = c("none", "auto"),
   lambda.selection.data = NULL,
-  lambda.selector.control = list()
+  lambda.selector.control = list(),
+  lambda = deprecated()
 )}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{lambda}}{Numeric penalty candidates in solver cost units, or
+      \item{\code{epsilon}}{Entropic regularization of the transport plan (larger =
+smoother plan, more bias). Numeric candidates in solver cost units, or
 \code{"auto"} to select one positive value before fitting using
 pooled binary-label prediction. If omitted, a default grid is used.}
       \item{\code{delta}}{The constraint paramters to try for the balance function problems, if any.}
@@ -652,7 +659,7 @@ pooled binary-label prediction. If omitted, a default grid is used.}
       \item{\code{diameter}}{Diameter of the cost function.}
       \item{\code{ot_niter}}{Number of iterations to run the solver}
       \item{\code{ot_tol}}{Sinkhorn tolerance: iterations stop once the largest change
-in the potentials is below \code{ot_tol * lambda}.}
+in the potentials is below \code{ot_tol * epsilon}.}
       \item{\code{polish}}{Primal weight refinement, \code{"auto"} or \code{"none"}; see \code{\link[=cotOptions]{cotOptions()}}.}
       \item{\code{lambda.selection.data}}{Optional list containing pooled covariates \code{x},
 binary labels \code{z}, and optional unique \code{unit.id}. Covariates must have
@@ -668,6 +675,7 @@ supports, uniform original masses, a conditionally negative definite cost, and t
 observations per class.}
       \item{\code{lambda.selector.control}}{Selection controls; set \code{details = TRUE}
 to retain the adaptive evaluation trace.}
+      \item{\code{lambda}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon} instead.}
     }
     \if{html}{\out{</div>}}
   }
@@ -688,7 +696,7 @@ to retain the adaptive evaluation trace.}
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = 1000)
+ ot$setup_arguments(epsilon = 1000)
 }
 }
     \if{html}{\out{</div>}}
@@ -745,7 +753,7 @@ to retain the adaptive evaluation trace.}
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = 1000)
+ ot$setup_arguments(epsilon = 1000)
  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
 }
 }
@@ -806,37 +814,41 @@ to retain the adaptive evaluation trace.}
   \subsection{Usage}{
     \if{html}{\out{<div class="r">}}
     \preformatted{OTProblem$choose_hyperparameters(
-  n_boot_lambda = 100L,
+  n_boot_epsilon = 100L,
   n_boot_delta = 1000L,
-  lambda_bootstrap = Inf,
+  epsilon_bootstrap = Inf,
   lambda.selector = c("auto", "bootstrap"),
   lambda.selector.control = list(),
   lambda.selection.data = NULL,
   .rbf.eligible = NULL,
-  .rbf.shared = NULL
+  .rbf.shared = NULL,
+  n_boot_lambda = deprecated(),
+  lambda_bootstrap = deprecated()
 )}
     \if{html}{\out{</div>}}
   }
   \subsection{Arguments}{
     \if{html}{\out{<div class="arguments">}}
     \describe{
-      \item{\code{n_boot_lambda}}{The number of bootstrap iterations to run when selecting lambda}
+      \item{\code{n_boot_epsilon}}{The number of bootstrap iterations to run when selecting epsilon}
       \item{\code{n_boot_delta}}{The number of bootstrap iterations to run when selecting delta}
-      \item{\code{lambda_bootstrap}}{The penalty parameter to use when selecting lambda. Higher numbers run faster.}
-      \item{\code{lambda.selector}}{Lambda selection rule to apply across the
-fitted lambda grid. \code{"auto"} (default) directly scores each eligible
-finite, positive supplied lambda using centered kernel-ridge
+      \item{\code{epsilon_bootstrap}}{The value of epsilon to use when selecting epsilon. Higher numbers run faster.}
+      \item{\code{lambda.selector}}{Selection rule to apply across the
+fitted epsilon grid. \code{"auto"} (default) directly scores each eligible
+finite, positive supplied epsilon using centered kernel-ridge
 leave-one-out prediction of the pooled binary labels. Ties favor the
-larger lambda. When that rule cannot be used for the problem, \code{"auto"}
+larger epsilon. When that rule cannot be used for the problem, \code{"auto"}
 uses \code{"bootstrap"}, the bootstrap selector of earlier versions.
-The kernel is the solver's Gibbs kernel \code{exp(-C/lambda)}
+The kernel is the solver's Gibbs kernel \code{exp(-C/epsilon)}
 (Gaussian RBF for \code{p = 2}).}
       \item{\code{lambda.selector.control}}{Optional list of controls for the
-selected lambda selector.}
+epsilon selector.}
       \item{\code{lambda.selection.data}}{Optional replacement list of pooled \code{x},
 binary \code{z}, and optional unique \code{unit.id}, in the solver's feature
 representation. If omitted, reuse the setup snapshot.}
       \item{\code{.rbf.eligible, .rbf.shared}}{Internal arguments for coordinating ATE arms.}
+      \item{\code{n_boot_lambda}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{n_boot_epsilon} instead.}
+      \item{\code{lambda_bootstrap}}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{epsilon_bootstrap} instead.}
     }
     \if{html}{\out{</div>}}
   }
@@ -857,9 +869,9 @@ representation. If omitted, reuse the setup snapshot.}
              dtype = torch::torch_double())
 
  ot <- OTProblem(m1, m2)
- ot$setup_arguments(lambda = c(1,1000))
+ ot$setup_arguments(epsilon = c(1,1000))
  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
- ot$choose_hyperparameters(n_boot_lambda = 2, n_boot_delta = 10, lambda_bootstrap = 100)
+ ot$choose_hyperparameters(n_boot_epsilon = 2, n_boot_delta = 10, epsilon_bootstrap = 100)
 
  # Fixed-support two-sample membership can be inferred. For overlapping
  # supports or composite objectives, supply pooled x, binary z, and
@@ -867,7 +879,7 @@ representation. If omitted, reuse the setup snapshot.}
  x0 <- matrix(c(-2, -1, 0, 1), ncol = 1)
  x1 <- matrix(c(0, 1, 2, 3), ncol = 1)
  rbf <- OTProblem(Measure(x0, adapt = "weights"), Measure(x1))
- rbf$setup_arguments(lambda = c(.1, 1, 10))
+ rbf$setup_arguments(epsilon = c(.1, 1, 10))
  rbf$solve(niter = 2)
  rbf$choose_hyperparameters(lambda.selector = "auto")
  rbf$info()$hyperparam.metrics$lambda.details
@@ -894,11 +906,21 @@ representation. If omitted, reuse the setup snapshot.}
 \item \code{iterations} The number of iterations run for each combination of parameters
 \item \code{balance.function.differences} The final differences in the balance functions
 \item \code{hyperparam.metrics} A list of the bootstrap evaluation for delta and lambda values
-\item \code{polish} Per-lambda and per-delta polish \code{status} and \code{iterations}.
+\item \code{polish} Per-lambda and per-delta polish \code{status} and \code{iterations},
+and \code{sinkhorn_floor_hit}, whether the polish's last Sinkhorn solve stopped
+at the dtype's rounding floor.
 Eligible fixed-point fits report the same refinement or skip statuses
 as eligible primal fits; \code{none} means polishing was disabled; \code{nnm}
 marks \code{lambda = 0}, solved exactly by nearest-neighbour matching.
 \item \code{converged} whether the Frank–Wolfe gap is below atol + tol * D.
+\item \code{sinkhorn_floor_hit} Per-lambda and per-delta: whether the last
+Sinkhorn solve of the fit asked for a tolerance below the dtype's rounding
+floor and stopped at the floor (counted as converged).
+\item \code{sinkhorn_evals} Per-lambda and per-delta: the number of Sinkhorn
+solves, \code{c(fit = , polish = )}. \code{fit} counts solves on the fit's OT
+objects, including the evaluation after a polish; \code{polish} counts solves
+on the polish's float64 copy. The fixed-point solver's forward passes are
+not Sinkhorn solves and are not counted. \code{lambda = 0} records zeros.
 \item \code{reason} Per-lambda and per-delta outcome message: \code{ok}, \code{niter},
 \verb{gap above tolerance}, \verb{gap unavailable}, \verb{polish error: <msg>}, or
 \verb{error: <msg>}.}

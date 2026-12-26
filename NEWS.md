@@ -4,6 +4,16 @@
 * The `penalty` argument of `ot_distance()`, `barycentric_projection()`, and the
   `summary()` and `plot()` methods for `causalWeights` objects is deprecated.
   Use `epsilon` instead.
+* `OTProblem` objects now call the entropic regularization `epsilon`. The old
+  names still work but are deprecated:
+    * `$setup_arguments(lambda)` is now `$setup_arguments(epsilon)`.
+    * `$choose_hyperparameters(n_boot_lambda, lambda_bootstrap)` is now
+      `$choose_hyperparameters(n_boot_epsilon, epsilon_bootstrap)`.
+    * `$selected_lambda` is now `$selected_epsilon`.
+    * `$penalty` is now `$hyperparameters`, a list with names `epsilon` and
+      `delta`. The deprecated `$penalty` returns the same list, so its first
+      element is also named `epsilon` instead of `lambda`.
+* `cotOptions(lambda)` is unchanged.
 
 # causalOT 1.1.1
 

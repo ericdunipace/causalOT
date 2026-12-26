@@ -74,7 +74,7 @@ test_that("selected lambda is shared and passed directly to ATE fits", {
   # without pooled data from calc_weight, "auto" fits the default grid
   cot <- COT$new(x[z == 0, , drop = FALSE], x[z == 1, , drop = FALSE],
                  options = list(lambda = "auto"))
-  expect_length(cot$penalty$lambda, 8L)
+  expect_length(cot$hyperparameters$lambda, 8L)
 })
 
 test_that("search expands improving boundaries and rejects invalid scores", {
@@ -96,8 +96,8 @@ test_that("automatic mode does not break omitted lambda in direct solver setup",
   ot <- OTProblem(Measure(matrix(1:4, ncol = 1), adapt = "weights"),
                   Measure(matrix(5:8, ncol = 1)))
   expect_no_error(ot$setup_arguments())
-  expect_warning(ot$setup_arguments(lambda = "auto"), "already set up")
-  expect_true(is.finite(ot$penalty$lambda))
+  expect_warning(ot$setup_arguments(epsilon = "auto"), "already set up")
+  expect_true(is.finite(ot$hyperparameters$epsilon))
 })
 
 test_that("integer p and single precision fits can select a stable bandwidth", {
@@ -161,7 +161,7 @@ test_that("OTProblem selects and reselects fitted RBF grids", {
   x <- matrix(seq_len(8), ncol = 1)
   ot <- OTProblem(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
                   Measure(x[5:8, , drop = FALSE]))
-  ot$setup_arguments(lambda = c(1, 10, 2))
+  ot$setup_arguments(epsilon = c(1, 10, 2))
   suppressWarnings(ot$solve(niter = 2))
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   info <- ot$info()$hyperparam.metrics
@@ -179,8 +179,8 @@ test_that("RBF contexts validate identities and unsupported geometry", {
   a <- Measure(x[1:4, , drop = FALSE], unit.id = 1:4, adapt = "weights")
   b <- Measure(x[5:8, , drop = FALSE], unit.id = 4:7)
   ot <- OTProblem(a, b)
-  expect_error(ot$setup_arguments(lambda = "auto"), "Overlapping")
-  expect_no_error(ot$setup_arguments(lambda = "auto",
+  expect_error(ot$setup_arguments(epsilon = "auto"), "Overlapping")
+  expect_no_error(ot$setup_arguments(epsilon = "auto",
     lambda.selection.data = list(x = x, z = rep(0:1, each = 4), unit.id = 1:8)))
 })
 
@@ -205,7 +205,7 @@ test_that("dual selectors restore their exact stored fitted state", {
   for (cls in list(cotDualLegacyTrain, cotDualTrain, cotDualEntropyFixedPointTrain)) {
     ot <- cls$new(Measure(x[1:8, , drop = FALSE], adapt = "weights"),
                   Measure(x[9:16, , drop = FALSE]))
-    ot$setup_arguments(lambda = c(2, 1, 2))
+    ot$setup_arguments(epsilon = c(2, 1, 2))
     suppressWarnings(ot$solve(niter = 2, torch_optim = torch::optim_rmsprop))
     suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
     p <- ot$.__enclos_env__$private
@@ -251,13 +251,13 @@ test_that("adaptive OTProblem and pooled selector agree", {
   make <- function(context = NULL) {
     ot <- OTProblem(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
                     Measure(x[5:8, , drop = FALSE]))
-    ot$setup_arguments(lambda = "auto", lambda.selection.data = context,
+    ot$setup_arguments(epsilon = "auto", lambda.selection.data = context,
                        lambda.selector.control = list(details = TRUE))
     ot
   }
   inferred <- make(); explicit <- make(list(x = x, z = z))
-  expect_equal(inferred$penalty$lambda, direct$lambda, tolerance = 1e-7)
-  expect_equal(explicit$penalty$lambda, direct$lambda, tolerance = 1e-7)
+  expect_equal(inferred$hyperparameters$epsilon, direct$lambda, tolerance = 1e-7)
+  expect_equal(explicit$hyperparameters$epsilon, direct$lambda, tolerance = 1e-7)
   suppressWarnings(inferred$solve(niter = 2))
   suppressWarnings(inferred$choose_hyperparameters())
   diagnostics <- inferred$info()$hyperparam.metrics
@@ -273,14 +273,14 @@ test_that("adaptive snapshots retain original uniform masses after fitting", {
   a <- Measure(x[1:5, , drop = FALSE], adapt = "weights")
   b <- Measure(x[6:10, , drop = FALSE])
   ot <- OTProblem(a, b)
-  ot$setup_arguments(lambda = c(1, 2))
+  ot$setup_arguments(epsilon = c(1, 2))
   suppressWarnings(ot$solve(niter = 2))
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   before <- ot$info()$hyperparam.metrics$lambda
   a$weights <- torch::torch_tensor(c(.4, .3, .1, .1, .1), dtype = a$dtype, device = a$device)
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   expect_equal(ot$info()$hyperparam.metrics$lambda, before)
-  expect_warning(ot$setup_arguments(lambda = 1), "already set up")
+  expect_warning(ot$setup_arguments(epsilon = 1), "already set up")
   suppressWarnings(ot$solve(niter = 2))
   expect_no_error(suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto")))
 })
@@ -291,7 +291,7 @@ test_that("replacing the RBF context invalidates cached scores", {
   z <- rep(0:1, each = 4)
   ot <- OTProblem(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
                   Measure(x[5:8, , drop = FALSE]))
-  ot$setup_arguments(lambda = c(1, 3), lambda.selection.data = list(x = x, z = z))
+  ot$setup_arguments(epsilon = c(1, 3), lambda.selection.data = list(x = x, z = z))
   suppressWarnings(ot$solve(niter = 2))
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   before <- ot$info()$hyperparam.metrics$lambda
@@ -310,8 +310,8 @@ test_that("composite objectives use one explicit pooled criterion", {
   b <- Measure(x[5:8, , drop = FALSE])
   term <- OTProblem(a, b)
   composite <- term + term
-  expect_error(composite$setup_arguments(lambda = "auto"), "Composite")
-  suppressWarnings(composite$setup_arguments(lambda = c(1, 2),
+  expect_error(composite$setup_arguments(epsilon = "auto"), "Composite")
+  suppressWarnings(composite$setup_arguments(epsilon = c(1, 2),
     lambda.selection.data = list(x = x, z = z)))
   suppressWarnings(composite$solve(niter = 2))
   suppressWarnings(composite$choose_hyperparameters(lambda.selector = "auto"))
@@ -325,7 +325,7 @@ test_that("infinite input candidates cannot be selected; zero (NNM) can", {
   x <- matrix(seq_len(8), ncol = 1)
   ot <- OTProblem(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
                   Measure(x[5:8, , drop = FALSE]))
-  ot$setup_arguments(lambda = c(0, 2, Inf, 2))
+  ot$setup_arguments(epsilon = c(0, 2, Inf, 2))
   suppressWarnings(ot$solve(niter = 2))
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   info <- ot$info()$hyperparam.metrics
@@ -356,7 +356,7 @@ test_that("mirror RBF selection preserves the fitted potentials", {
   x <- matrix(c(-2, -1, -.5, 0, .2, .6, 1, 3), ncol = 1)
   ot <- cotCCPTrain$new(Measure(x[1:4, , drop = FALSE], adapt = "weights"),
                         Measure(x[5:8, , drop = FALSE]))
-  ot$setup_arguments(lambda = "auto")
+  ot$setup_arguments(epsilon = "auto")
   suppressWarnings(ot$solve(niter = 2))
   p <- ot$.__enclos_env__$private
   expect_length(p$weights_list, 1L)
@@ -428,9 +428,9 @@ testthat::test_that("OTProblem uses L1 kernels for adaptive and grid selection",
   x <- matrix(rnorm(24), 12, 2)
   ot <- OTProblem(Measure(x[1:6, , drop = FALSE], adapt = "weights"),
                   Measure(x[7:12, , drop = FALSE]))
-  ot$setup_arguments(lambda = "auto", p = 1)
-  testthat::expect_true(is.finite(ot$penalty$lambda) && ot$penalty$lambda > 0)
-  testthat::expect_warning(ot$setup_arguments(lambda = c(.5, 1, 2), p = 1), "already set up")
+  ot$setup_arguments(epsilon = "auto", p = 1)
+  testthat::expect_true(is.finite(ot$hyperparameters$epsilon) && ot$hyperparameters$epsilon > 0)
+  testthat::expect_warning(ot$setup_arguments(epsilon = c(.5, 1, 2), p = 1), "already set up")
   suppressWarnings(ot$solve(niter = 2))
   suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto"))
   info <- ot$info()$hyperparam.metrics
@@ -445,12 +445,12 @@ testthat::test_that("custom cost eligibility is lazy and auto falls back on fail
   bad <- function(x1, x2, p) torch::torch_cdist(x1, x2, p = 2)^4
   ot <- OTProblem(Measure(x[1:6, , drop = FALSE], adapt = "weights"),
                   Measure(x[7:12, , drop = FALSE]))
-  ot$setup_arguments(lambda = c(.5, 1, 2), cost.function = bad)
+  ot$setup_arguments(epsilon = c(.5, 1, 2), cost.function = bad)
   priv <- ot$.__enclos_env__$private
   testthat::expect_null(priv$rbf_prepared)
   testthat::expect_null(priv$rbf_cost_reason)
   suppressWarnings(ot$solve(niter = 2))
-  suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto", n_boot_lambda = 2L))
+  suppressWarnings(ot$choose_hyperparameters(lambda.selector = "auto", n_boot_epsilon = 2L))
   info <- ot$info()$hyperparam.metrics
   testthat::expect_identical(info$lambda.selector, "bootstrap")
   testthat::expect_match(info$lambda.note, "conditionally negative definite")

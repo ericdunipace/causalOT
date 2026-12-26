@@ -509,7 +509,8 @@ testthat::test_that("training function works for dual optimizer", {
   cot_names <- names(formals(cot$setup_arguments))
   otp_names <- names(formals(otp$setup_arguments))
 
-  testthat::expect_equal(cot_names, otp_names)
+  # only the exported class keeps the deprecated lambda argument
+  testthat::expect_equal(cot_names, setdiff(otp_names, "lambda"))
 
   # test that setup arg makes correct nn_holder
   testthat::expect_silent(cot$setup_arguments())
@@ -610,25 +611,25 @@ testthat::test_that("training function works for dual optimizer", {
     c(1, 2)
   )
 
-  # test that set_lambda works
-  testthat::expect_true(length(cot$penalty$lambda) > 1)
+  # test that set_epsilon works
+  testthat::expect_true(length(cot$hyperparameters$epsilon) > 1)
   priv <- cot$.__enclos_env__$private
-  testthat::expect_true(priv$lambda == cot$penalty$lambda[1L])
-  priv$set_lambda(4)
+  testthat::expect_true(priv$lambda == cot$hyperparameters$epsilon[1L])
+  priv$set_epsilon(4)
   testthat::expect_equal(priv$lambda, torch::jit_scalar(4))
-  testthat::expect_error(priv$set_lambda(-1))
+  testthat::expect_error(priv$set_epsilon(-1))
 
   # test that set_delta works
-  testthat::expect_true(length(cot$penalty$delta) > 1)
+  testthat::expect_true(length(cot$hyperparameters$delta) > 1)
   priv <- cot$.__enclos_env__$private
   testthat::expect_true(priv$delta == "numeric")
   priv$set_delta(.4)
   testthat::expect_equal(priv$delta, torch::jit_scalar(.4))
-  testthat::expect_error(priv$set_lambda(-1))
+  testthat::expect_error(priv$set_epsilon(-1))
 
-  # test that set_penalties works
+  # test that set_hyperparameters works
   priv <- cot$.__enclos_env__$private
-  priv$set_penalties(c(lambda = Inf, delta = .4))
+  priv$set_hyperparameters(c(epsilon = Inf, delta = .4))
   testthat::expect_equal(priv$delta, torch::jit_scalar(.4))
   testthat::expect_equal(
     priv$lambda,
@@ -636,11 +637,11 @@ testthat::test_that("training function works for dual optimizer", {
     tol = 1e-5
   )
 
-  testthat::expect_warning(priv$set_penalties(c(5, 5)))
-  testthat::expect_silent(priv$set_penalties(5))
-  testthat::expect_error(priv$set_penalties(c(steve = 5, 5)))
+  testthat::expect_warning(priv$set_hyperparameters(c(5, 5)))
+  testthat::expect_silent(priv$set_hyperparameters(5))
+  testthat::expect_error(priv$set_hyperparameters(c(steve = 5, 5)))
 
-  priv$set_penalties(list(lambda = 50, delta = 5))
+  priv$set_hyperparameters(list(epsilon = 50, delta = 5))
   testthat::expect_equal(priv$delta, torch::jit_scalar(5), tol = 1e-5)
   testthat::expect_equal(priv$lambda, torch::jit_scalar(50), tol = 1e-5)
 
@@ -788,11 +789,11 @@ testthat::test_that("training function works for dual optimizer", {
   # debugonce(private$setup_choose_hyperparameters)
 
   testthat::expect_silent(cot$choose_hyperparameters(
-    n_boot_lambda = 10,
+    n_boot_epsilon = 10,
     n_boot_delta = 10
   ))
   testthat::expect_true(is.numeric(cot$selected_delta[[1]]))
-  testthat::expect_true(cot$selected_lambda < 359871.93116805560749)
+  testthat::expect_true(cot$selected_epsilon < 359871.93116805560749)
 
   set.seed(123)
   cot_joint <- causalOT:::cotDualTrain$new(m1, mt)

@@ -113,9 +113,9 @@ cotCCPTrain <- R6::R6Class(
         stop("solver = 'ccp' does not yet support balance constraints.")
       }
       if (
-        length(private$penalty_list$lambda) != 1L ||
-          !is.finite(private$penalty_list$lambda[[1L]]) ||
-          private$penalty_list$lambda[[1L]] <= 0
+        length(private$hyper_list$epsilon) != 1L ||
+          !is.finite(private$hyper_list$epsilon[[1L]]) ||
+          private$hyper_list$epsilon[[1L]] <= 0
       ) {
         stop("solver = 'ccp' requires a single finite positive lambda.")
       }
@@ -434,10 +434,10 @@ cotCCPTrain <- R6::R6Class(
     },
 
     iterate_over_lambda = function(niter, tol) {
-      private$state_run <- vector("list", length(private$penalty_list$lambda))
-      for (i in seq_along(private$penalty_list$lambda)) {
-        l <- private$penalty_list$lambda[[i]]
-        private$set_lambda(l)
+      private$state_run <- vector("list", length(private$hyper_list$epsilon))
+      for (i in seq_along(private$hyper_list$epsilon)) {
+        l <- private$hyper_list$epsilon[[i]]
+        private$set_epsilon(l)
 
         res <- private$iterate_over_delta(niter, tol)
 
@@ -478,7 +478,7 @@ cotCCPTrain <- R6::R6Class(
 
     optimization_loop = function(niter, tol) {
       ot <- private$ot_objects[[private$ccp_ot_name]]
-      # computed here, after set_lambda(), since it depends on the penalty
+      # computed here, after set_epsilon(), since it depends on the penalty
       private$ccp_loss_offset <- cot_ccp_y_self_term(ot)
       private$ccp_conv_scale <- cot_conv_scale(ot)
       torch::with_no_grad({

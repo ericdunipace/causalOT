@@ -947,7 +947,7 @@ oop_loss_select <- function(ot) {
 #'   print(ot)
 #'
 #'   # Then you choose the hyperparameters
-#'   ot$setup_arguments(lambda = 1000)
+#'   ot$setup_arguments(epsilon = 1000)
 #'
 #'   # then you can solve the objective function
 #'   ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
@@ -965,8 +965,8 @@ OTProblem_ <- R6::R6Class(
       #' @field selected_delta the delta value selected after `choose_hyperparameters`
       selected_delta = "numeric", # final delta
 
-      #' @field selected_lambda the lambda value selected after `choose_hyperparameters`
-      selected_lambda = "numeric", # final lambda
+      #' @field selected_epsilon the epsilon value selected after `choose_hyperparameters`
+      selected_epsilon = "numeric", # final epsilon
 
       #' @field polished_weights Float64 source weights of the selected fit when
       #' it was polished, otherwise `NULL`.
@@ -1225,9 +1225,9 @@ OTProblem_ <- R6::R6Class(
         # envionrment with names as obj_add1, obj_add2 (sorted), with list of balance.functions, means and delta values
         private$target_objects <- rlang::env()
 
-        #penalty list
-        private$penalty_list <- list(lambda = NA_real_, delta = NA_real_)
-        private$penalty_input_list <- list(lambda = NA_real_, delta = NA_real_)
+        # hyperparameter lists
+        private$hyper_list <- list(epsilon = NA_real_, delta = NA_real_)
+        private$hyper_input_list <- list(epsilon = NA_real_, delta = NA_real_)
 
         # parameter list initialize
         private$parameters <- list()
@@ -1244,7 +1244,8 @@ OTProblem_ <- R6::R6Class(
 
       #' @description
       #' Sets up the OT problems for the `OTProblem` object. This should be run before `choose_hyperparameters` and `solve`.
-      #' @param lambda Numeric penalty candidates in solver cost units, or
+      #' @param epsilon Entropic regularization of the transport plan (larger =
+      #'   smoother plan, more bias). Numeric candidates in solver cost units, or
       #'   `"auto"` to select one positive value before fitting using
       #'   pooled binary-label prediction. If omitted, a default grid is used.
       #' @param delta The constraint paramters to try for the balance function problems, if any.
@@ -1256,7 +1257,7 @@ OTProblem_ <- R6::R6Class(
       #' @param diameter Diameter of the cost function.
       #' @param ot_niter Number of iterations to run the solver
       #' @param ot_tol Sinkhorn tolerance: iterations stop once the largest change
-      #' in the potentials is below `ot_tol * lambda`.
+      #' in the potentials is below `ot_tol * epsilon`.
       #' @return returns the object invisibly
       #'
       #' @examples
@@ -1272,7 +1273,7 @@ OTProblem_ <- R6::R6Class(
       #'              dtype = torch::torch_double())
       #'
       #'  ot <- OTProblem(m1, m2)
-      #'  ot$setup_arguments(lambda = 1000)
+      #'  ot$setup_arguments(epsilon = 1000)
       #' }
       #' @param polish Primal weight refinement, `"auto"` or `"none"`; see [cotOptions()].
       #' @param lambda.selection.data Optional list containing pooled covariates `x`,
@@ -1289,8 +1290,9 @@ OTProblem_ <- R6::R6Class(
       #'   observations per class.
       #' @param lambda.selector.control Selection controls; set `details = TRUE`
       #'   to retain the adaptive evaluation trace.
+      #' @param lambda `r lifecycle::badge("deprecated")` Use `epsilon` instead.
       setup_arguments = function(
-        lambda,
+        epsilon,
         delta,
         grid.length = 7L,
         cost.function = NULL,
@@ -1302,9 +1304,21 @@ OTProblem_ <- R6::R6Class(
         ot_tol = 1e-3,
         polish = c("none", "auto"),
         lambda.selection.data = NULL,
-        lambda.selector.control = list()
+        lambda.selector.control = list(),
+        lambda = deprecated()
       ) {
-        adaptive_rbf <- !missing(lambda) && identical(lambda, "auto")
+        if (lifecycle::is_present(lambda)) {
+          lifecycle::deprecate_warn(
+            when = "2.0.0",
+            what = "OTProblem$setup_arguments(lambda)",
+            with = "OTProblem$setup_arguments(epsilon)"
+          )
+          if (!missing(epsilon)) {
+            stop("Give `epsilon` only; `lambda` is deprecated.")
+          }
+          epsilon <- lambda
+        }
+        adaptive_rbf <- !missing(epsilon) && identical(epsilon, "auto")
         private$polish_method <- match.arg(polish)
         private$polish_cache <- new.env(parent = emptyenv())
         private$reason_run <- list()
@@ -1456,7 +1470,7 @@ OTProblem_ <- R6::R6Class(
             selection$evaluations <- NULL
           }
           private$rbf_adaptive <- selection
-          lambda <- selection$lambda
+          epsilon <- selection$lambda
         }
         if (private$args_set) {
           warning(
@@ -1567,23 +1581,23 @@ OTProblem_ <- R6::R6Class(
             l_md
           )
         )
-        if (missing(lambda) || is.null(lambda) || all(is.na(lambda))) {
+        if (missing(epsilon) || is.null(epsilon) || all(is.na(epsilon))) {
           #log(max_diam * 1e-6) to log(max_diam * 1e4), about
-          lambda <- exp(seq(l_md - 13.82, l_md + 9.21, length.out = grid.length))
-          # without balance functions lambda = 0 is nearest-neighbour matching,
-          # solved exactly. It replaces the smallest lambda, whose fit is NNM to
+          epsilon <- exp(seq(l_md - 13.82, l_md + 9.21, length.out = grid.length))
+          # without balance functions epsilon = 0 is nearest-neighbour matching,
+          # solved exactly. It replaces the smallest epsilon, whose fit is NNM to
           # rounding but the slowest of the grid and often fails to converge.
-          if (length(private$target_objects) == 0L && length(lambda) > 1L) {
-            lambda <- c(0, lambda[-1L])
+          if (length(private$target_objects) == 0L && length(epsilon) > 1L) {
+            epsilon <- c(0, epsilon[-1L])
           }
-          lambda <- c(lambda, Inf)
+          epsilon <- c(epsilon, Inf)
         }
-        lambda <- as.numeric(lambda)
-        private$rbf_input_order <- order(lambda, decreasing = TRUE)
-        lambda <- lambda[private$rbf_input_order]
-        private$penalty_input_list$lambda <- lambda
-        private$penalty_list$lambda <- lambda
-        private$penalty_list$lambda[private$penalty_input_list$lambda == 0] <-
+        epsilon <- as.numeric(epsilon)
+        private$rbf_input_order <- order(epsilon, decreasing = TRUE)
+        epsilon <- epsilon[private$rbf_input_order]
+        private$hyper_input_list$epsilon <- epsilon
+        private$hyper_list$epsilon <- epsilon
+        private$hyper_list$epsilon[private$hyper_input_list$epsilon == 0] <-
           max_diameter / 1e9
 
         if (length(private$target_objects) != 0) {
@@ -1606,14 +1620,14 @@ OTProblem_ <- R6::R6Class(
           }
 
           delta <- sort(as.numeric(delta), decreasing = TRUE)
-          private$penalty_input_list$delta <- delta
-          private$penalty_list$delta <- delta
+          private$hyper_input_list$delta <- delta
+          private$hyper_list$delta <- delta
 
           stopifnot(
-            "'delta' values must be >=0." = all(private$penalty_list$delta >= 0)
+            "'delta' values must be >=0." = all(private$hyper_list$delta >= 0)
           )
         } else {
-          private$penalty_input_list$delta <- private$penalty_list$delta
+          private$hyper_input_list$delta <- private$hyper_list$delta
         }
 
         # flag to warn about overwrite next time function called
@@ -1646,7 +1660,7 @@ OTProblem_ <- R6::R6Class(
       #'              dtype = torch::torch_double())
       #'
       #'  ot <- OTProblem(m1, m2)
-      #'  ot$setup_arguments(lambda = 1000)
+      #'  ot$setup_arguments(epsilon = 1000)
       #'  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
       #' }
       solve = function(
@@ -1715,38 +1729,38 @@ OTProblem_ <- R6::R6Class(
         # setup holder for weights
         private$weights_list <- vector(
           "list",
-          length(private$penalty_list$lambda)
+          length(private$hyper_list$epsilon)
         )
-        names(private$weights_list) <- as.character(private$penalty_list$lambda)
+        names(private$weights_list) <- as.character(private$hyper_list$epsilon)
 
         # setup diagnostic collection of variables
         private$iterations_run <- vector(
           "list",
-          length(private$penalty_list$lambda)
+          length(private$hyper_list$epsilon)
         ) |>
-          setNames(as.character(private$penalty_list$lambda))
+          setNames(as.character(private$hyper_list$epsilon))
 
         private$final_loss <- vector(
           "list",
-          length(private$penalty_list$lambda)
+          length(private$hyper_list$epsilon)
         ) |>
-          setNames(as.character(private$penalty_list$lambda))
+          setNames(as.character(private$hyper_list$epsilon))
 
         private$converged_run <- vector(
           "list",
-          length(private$penalty_list$lambda)
+          length(private$hyper_list$epsilon)
         ) |>
-          setNames(as.character(private$penalty_list$lambda))
+          setNames(as.character(private$hyper_list$epsilon))
         private$sinkhorn_floor_run <- private$converged_run
         private$sinkhorn_evals_run <- private$converged_run
 
         # optimize over lambda values
         private$reason_run <- vector(
           "list",
-          length(private$penalty_list$lambda)
+          length(private$hyper_list$epsilon)
         )
-        names(private$reason_run) <- as.character(private$penalty_list$lambda)
-        private$state_run <- vector("list", length(private$penalty_list$lambda))
+        names(private$reason_run) <- as.character(private$hyper_list$epsilon)
+        private$state_run <- vector("list", length(private$hyper_list$epsilon))
         private$iterate_over_lambda(niter, tol)
         private$check_fit_path()
         torch_cubic_reassign()
@@ -1788,7 +1802,7 @@ OTProblem_ <- R6::R6Class(
       #' @description Internal: the lambda grid the `"auto"` selector would score.
       #' @return The input lambda grid, or `NULL` if `"auto"` cannot score it.
       rbf_grid = function() {
-        lambda <- private$penalty_input_list$lambda
+        lambda <- private$hyper_input_list$epsilon
         usable <- is.null(private$rbf_unavailable()) &&
           length(lambda) > 1L &&
           any(is.finite(lambda) & lambda > 0)
@@ -1803,23 +1817,25 @@ OTProblem_ <- R6::R6Class(
 
       #' @description
       #' Selects the hyperparameter values through a bootstrap algorithm
-      #' @param n_boot_lambda The number of bootstrap iterations to run when selecting lambda
+      #' @param n_boot_epsilon The number of bootstrap iterations to run when selecting epsilon
       #' @param n_boot_delta The number of bootstrap iterations to run when selecting delta
-      #' @param lambda_bootstrap The penalty parameter to use when selecting lambda. Higher numbers run faster.
-      #' @param lambda.selector Lambda selection rule to apply across the
-      #'   fitted lambda grid. `"auto"` (default) directly scores each eligible
-      #'   finite, positive supplied lambda using centered kernel-ridge
+      #' @param epsilon_bootstrap The value of epsilon to use when selecting epsilon. Higher numbers run faster.
+      #' @param lambda.selector Selection rule to apply across the
+      #'   fitted epsilon grid. `"auto"` (default) directly scores each eligible
+      #'   finite, positive supplied epsilon using centered kernel-ridge
       #'   leave-one-out prediction of the pooled binary labels. Ties favor the
-      #'   larger lambda. When that rule cannot be used for the problem, `"auto"`
+      #'   larger epsilon. When that rule cannot be used for the problem, `"auto"`
       #'   uses `"bootstrap"`, the bootstrap selector of earlier versions.
-      #'   The kernel is the solver's Gibbs kernel `exp(-C/lambda)`
+      #'   The kernel is the solver's Gibbs kernel `exp(-C/epsilon)`
       #'   (Gaussian RBF for `p = 2`).
       #' @param lambda.selector.control Optional list of controls for the
-      #'   selected lambda selector.
+      #'   epsilon selector.
       #' @param lambda.selection.data Optional replacement list of pooled `x`,
       #'   binary `z`, and optional unique `unit.id`, in the solver's feature
       #'   representation. If omitted, reuse the setup snapshot.
       #' @param .rbf.eligible,.rbf.shared Internal arguments for coordinating ATE arms.
+      #' @param n_boot_lambda `r lifecycle::badge("deprecated")` Use `n_boot_epsilon` instead.
+      #' @param lambda_bootstrap `r lifecycle::badge("deprecated")` Use `epsilon_bootstrap` instead.
       #' @return returns the object invisibly
       #'
       #' @examples
@@ -1835,9 +1851,9 @@ OTProblem_ <- R6::R6Class(
       #'              dtype = torch::torch_double())
       #'
       #'  ot <- OTProblem(m1, m2)
-      #'  ot$setup_arguments(lambda = c(1,1000))
+      #'  ot$setup_arguments(epsilon = c(1,1000))
       #'  ot$solve(niter = 1, torch_optim = torch::optim_rmsprop)
-      #'  ot$choose_hyperparameters(n_boot_lambda = 2, n_boot_delta = 10, lambda_bootstrap = 100)
+      #'  ot$choose_hyperparameters(n_boot_epsilon = 2, n_boot_delta = 10, epsilon_bootstrap = 100)
       #'
       #'  # Fixed-support two-sample membership can be inferred. For overlapping
       #'  # supports or composite objectives, supply pooled x, binary z, and
@@ -1845,22 +1861,47 @@ OTProblem_ <- R6::R6Class(
       #'  x0 <- matrix(c(-2, -1, 0, 1), ncol = 1)
       #'  x1 <- matrix(c(0, 1, 2, 3), ncol = 1)
       #'  rbf <- OTProblem(Measure(x0, adapt = "weights"), Measure(x1))
-      #'  rbf$setup_arguments(lambda = c(.1, 1, 10))
+      #'  rbf$setup_arguments(epsilon = c(.1, 1, 10))
       #'  rbf$solve(niter = 2)
       #'  rbf$choose_hyperparameters(lambda.selector = "auto")
       #'  rbf$info()$hyperparam.metrics$lambda.details
       #' }
 
       choose_hyperparameters = function(
-        n_boot_lambda = 100L,
+        n_boot_epsilon = 100L,
         n_boot_delta = 1000L,
-        lambda_bootstrap = Inf,
+        epsilon_bootstrap = Inf,
         lambda.selector = c("auto", "bootstrap"),
         lambda.selector.control = list(),
         lambda.selection.data = NULL,
         .rbf.eligible = NULL,
-        .rbf.shared = NULL
+        .rbf.shared = NULL,
+        n_boot_lambda = deprecated(),
+        lambda_bootstrap = deprecated()
       ) {
+        if (lifecycle::is_present(n_boot_lambda)) {
+          lifecycle::deprecate_warn(
+            when = "2.0.0",
+            what = "OTProblem$choose_hyperparameters(n_boot_lambda)",
+            with = "OTProblem$choose_hyperparameters(n_boot_epsilon)"
+          )
+          if (!missing(n_boot_epsilon)) {
+            stop("Give `n_boot_epsilon` only; `n_boot_lambda` is deprecated.")
+          }
+          n_boot_epsilon <- n_boot_lambda
+        }
+        if (lifecycle::is_present(lambda_bootstrap)) {
+          lifecycle::deprecate_warn(
+            when = "2.0.0",
+            what = "OTProblem$choose_hyperparameters(lambda_bootstrap)",
+            with = "OTProblem$choose_hyperparameters(epsilon_bootstrap)"
+          )
+          if (!missing(epsilon_bootstrap)) {
+            stop("Give `epsilon_bootstrap` only; `lambda_bootstrap` is deprecated.")
+          }
+          epsilon_bootstrap <- lambda_bootstrap
+        }
+
         # check arguments
         stopifnot("n_boot_delta must be >= 0" = n_boot_delta >= 0)
         if (length(lambda.selector) > 1L) {
@@ -1871,8 +1912,8 @@ OTProblem_ <- R6::R6Class(
           lambda.selector.control
         )
 
-        stopifnot("n_boot_lambda must be >= 0" = n_boot_lambda >= 0)
-        stopifnot("lambda_bootstrap must be > 0" = lambda_bootstrap > 0)
+        stopifnot("n_boot_epsilon must be >= 0" = n_boot_epsilon >= 0)
+        stopifnot("epsilon_bootstrap must be > 0" = epsilon_bootstrap > 0)
 
         if (!is.null(lambda.selection.data)) {
           context <- cot_trt_rbf_context(
@@ -1966,10 +2007,10 @@ OTProblem_ <- R6::R6Class(
         )
 
         # check if function already ran before
-        if (is.numeric(self$selected_lambda)) {
+        if (is.numeric(self$selected_epsilon)) {
           warning(sprintf(
             "Lambda value of %s previously selected. This function will erase previous bootstrap selection",
-            self$selected_lambda
+            self$selected_epsilon
           ))
         }
 
@@ -2071,8 +2112,8 @@ OTProblem_ <- R6::R6Class(
           lambda_input_values = lambda_input_values,
           lambda_selector = lambda.selector,
           lambda_selector_control = lambda.selector.control,
-          n_boot_lambda = n_boot_lambda,
-          lambda_bootstrap = lambda_bootstrap,
+          n_boot_epsilon = n_boot_epsilon,
+          epsilon_bootstrap = epsilon_bootstrap,
           weights_failed = vapply(weights_list, fit_failed, logical(1)) |
             if (is.null(.rbf.eligible)) {
               rep(FALSE, n_lambda)
@@ -2106,8 +2147,8 @@ OTProblem_ <- R6::R6Class(
 
         if (n_lambda > 1) {
           weights_list <- weights_list[[lambda_selection$selected_index]]
-          self$selected_lambda <- lambda_selection$selected_lambda
-          private$set_lambda(self$selected_lambda)
+          self$selected_epsilon <- lambda_selection$selected_lambda
+          private$set_epsilon(self$selected_epsilon)
 
           if (length(self$selected_delta) > 1) {
             self$selected_delta <- self$selected_delta[[
@@ -2116,8 +2157,8 @@ OTProblem_ <- R6::R6Class(
           }
         } else {
           weights_list <- weights_list[[1L]]
-          self$selected_lambda <- lambda_selection$selected_lambda
-          private$set_lambda(self$selected_lambda)
+          self$selected_epsilon <- lambda_selection$selected_lambda
+          private$set_epsilon(self$selected_epsilon)
         }
 
         selected_key <- lambda_keys[[lambda_selection$selected_index]]
@@ -2250,9 +2291,35 @@ OTProblem_ <- R6::R6Class(
         return(eval(private$objective)$to(device = self$device))
       },
 
-      #' @field penalty Returns a list of the lambda and delta penalities that will be iterated through. To set these values, use the `setup_arguments` function.
+      #' @field hyperparameters Returns a list of the epsilon and delta values that will be iterated through. To set these values, use the `setup_arguments` function.
+      hyperparameters = function() {
+        return(private$hyper_list)
+      },
+
+      #' @field penalty `r lifecycle::badge("deprecated")` Use `hyperparameters` instead.
       penalty = function() {
-        return(private$penalty_list)
+        lifecycle::deprecate_warn(
+          when = "2.0.0",
+          what = I("`OTProblem$penalty`"),
+          with = I("`OTProblem$hyperparameters`")
+        )
+        return(self$hyperparameters)
+      },
+
+      #' @field selected_lambda `r lifecycle::badge("deprecated")` Use `selected_epsilon` instead.
+      selected_lambda = function(value) {
+        # assignment calls this from the base env, which lifecycle would
+        # treat as an indirect call and not warn
+        lifecycle::deprecate_warn(
+          when = "2.0.0",
+          what = I("`OTProblem$selected_lambda`"),
+          with = I("`OTProblem$selected_epsilon`"),
+          user_env = globalenv()
+        )
+        if (missing(value)) {
+          return(self$selected_epsilon)
+        }
+        self$selected_epsilon <- value
       }
     )
   },
@@ -2287,8 +2354,8 @@ OTProblem_ <- R6::R6Class(
       parameters = "list", # list of the parameters of model
       # @field problems An environment giving the object addresses for each measure in the OT problems
       problems = "env", # character vector of object addresses crossed
-      penalty_list = "list", # list of penalties to try
-      penalty_input_list = "list", # user supplied penalties before internal transforms
+      hyper_list = "list", # list of epsilon and delta values to try
+      hyper_input_list = "list", # user supplied values before internal transforms
       sched = "R6", # store scheduler
       target_objects = "env", # balance target objects
       weights_metrics = "list", # list of bootstrap metric for each penalty
@@ -2611,7 +2678,7 @@ OTProblem_ <- R6::R6Class(
         n_tf <- length(private$target_objects)
 
         # check if ndelta>1
-        n_delta <- length(private$penalty_list$delta)
+        n_delta <- length(private$hyper_list$delta)
 
         # default to not verbose
         if (is.null(osqp_args)) {
@@ -2624,7 +2691,7 @@ OTProblem_ <- R6::R6Class(
 
           # if check all deltas for all lambdas
           if (isFALSE(run.quick)) {
-            names_d <- as.character(private$penalty_list$delta)
+            names_d <- as.character(private$hyper_list$delta)
             d <- bf <- w <- v <- m <- NULL
 
             target_addresses <- ls(private$target_objects)
@@ -2663,12 +2730,12 @@ OTProblem_ <- R6::R6Class(
             }
 
             # set feasible deltas
-            private$penalty_list$delta <- successful.deltas
+            private$hyper_list$delta <- successful.deltas
           } else {
             # quick run
 
             # selects best delta for each target
-            names_d <- as.character(private$penalty_list$delta)
+            names_d <- as.character(private$hyper_list$delta)
             d <- bf <- w <- v <- m <- NULL
             means <- NULL
             w_star <- a_star <- means <- NULL
@@ -2728,7 +2795,7 @@ OTProblem_ <- R6::R6Class(
             }
 
             # set global delta to NA, which will keep the individualized ones
-            private$penalty_list$delta <- NA_real_
+            private$hyper_list$delta <- NA_real_
           }
         }
       },
@@ -3190,8 +3257,8 @@ OTProblem_ <- R6::R6Class(
 
       iterate_over_delta = function(niter, tol) {
         # counter for delta
-        n_delta <- length(private$penalty_list$delta)
-        names_delta <- paste(private$penalty_list$delta)
+        n_delta <- length(private$hyper_list$delta)
+        names_delta <- paste(private$hyper_list$delta)
 
         # set weights_delta holder
         weights_delta <- vector("list", n_delta)
@@ -3218,8 +3285,8 @@ OTProblem_ <- R6::R6Class(
         }
 
         # run loop over delta values
-        for (d_index in seq_along(private$penalty_list$delta)) {
-          d <- private$penalty_list$delta[[d_index]]
+        for (d_index in seq_along(private$hyper_list$delta)) {
+          d <- private$hyper_list$delta[[d_index]]
           # set bf constraint if needed
           private$set_delta(d)
 
@@ -3275,9 +3342,9 @@ OTProblem_ <- R6::R6Class(
           # Store exact zeros above; interiorize only the next warm start.
           if (
             isTRUE(res$polished) &&
-              (!identical(d, utils::tail(private$penalty_list$delta, 1L)) ||
+              (!identical(d, utils::tail(private$hyper_list$delta, 1L)) ||
                 private$ot_objects[[ls(private$ot_objects)[[1L]]]]$epsilon !=
-                  utils::tail(private$penalty_list$lambda, 1L))
+                  utils::tail(private$hyper_list$epsilon, 1L))
           ) {
             private$polish_mix_start()
           }
@@ -3296,15 +3363,15 @@ OTProblem_ <- R6::R6Class(
       },
 
       iterate_over_lambda = function(niter, tol) {
-        for (l_index in seq_along(private$penalty_list$lambda)) {
-          l <- private$penalty_list$lambda[[l_index]]
+        for (l_index in seq_along(private$hyper_list$epsilon)) {
+          l <- private$hyper_list$epsilon[[l_index]]
           # lambda = 0 is nearest-neighbour matching: no Sinkhorn needed
           if (private$nnm_lambda(l_index)) {
             private$fit_nnm(l_index)
             next
           }
           # set epsilon for OT problems
-          private$set_lambda(l)
+          private$set_epsilon(l)
 
           # initialize ot dual
           private$ot_update(
@@ -3338,7 +3405,7 @@ OTProblem_ <- R6::R6Class(
       # has no balance functions: the exact optimum is nearest-neighbour matching
       nnm_lambda = function(l_index) {
         if (
-          private$penalty_input_list$lambda[[l_index]] != 0 ||
+          private$hyper_input_list$epsilon[[l_index]] != 0 ||
             length(private$target_objects) != 0L ||
             length(private$ot_objects) != 1L
         ) {
@@ -3357,8 +3424,8 @@ OTProblem_ <- R6::R6Class(
         address <- private$problems[[name]][[1L]]
         nn <- cot_nnm_fit(ot$C_xy, ot$b$detach(), ot$n, ot$tensorized)
         w <- nn$weights$to(dtype = self$dtype, device = self$device)
-        key <- as.character(private$penalty_list$lambda[[l_index]])
-        names_delta <- paste(private$penalty_list$delta)
+        key <- as.character(private$hyper_list$epsilon[[l_index]])
+        names_delta <- paste(private$hyper_list$delta)
         n_delta <- length(names_delta)
         weights_delta <- vector("list", n_delta)
         states_delta <- vector("list", n_delta)
@@ -3876,11 +3943,11 @@ OTProblem_ <- R6::R6Class(
           ))
         }
       },
-      set_lambda = function(lambda) {
-        stopifnot("lambda value must be >= 0" = (lambda >= 0))
+      set_epsilon = function(epsilon) {
+        stopifnot("epsilon value must be >= 0" = (epsilon >= 0))
         ot_prob_names <- ls(private$ot_objects)
         for (v in ot_prob_names) {
-          private$ot_objects[[v]]$epsilon <- lambda
+          private$ot_objects[[v]]$epsilon <- epsilon
         }
       },
       set_delta = function(delta) {
@@ -3894,9 +3961,9 @@ OTProblem_ <- R6::R6Class(
           }
         }
       },
-      set_penalties = function(lambda, delta) {
-        if (!missing(lambda)) {
-          private$set_lambda(lambda)
+      set_hyperparameters = function(epsilon, delta) {
+        if (!missing(epsilon)) {
+          private$set_epsilon(epsilon)
         }
 
         if (!missing(delta)) {
@@ -3906,9 +3973,9 @@ OTProblem_ <- R6::R6Class(
       setup_choose_hyperparameters = function() {
         return(
           list(
-            delta = private$penalty_list$delta,
-            lambda = private$penalty_list$lambda,
-            lambda_input = private$penalty_input_list$lambda,
+            delta = private$hyper_list$delta,
+            lambda = private$hyper_list$epsilon,
+            lambda_input = private$hyper_input_list$epsilon,
             converged = private$converged_run,
             weights_list = private$weights_list
           )
@@ -3921,8 +3988,8 @@ OTProblem_ <- R6::R6Class(
         lambda_input_values,
         lambda_selector,
         lambda_selector_control,
-        n_boot_lambda,
-        lambda_bootstrap,
+        n_boot_epsilon,
+        epsilon_bootstrap,
         weights_failed = rep(FALSE, length(weights_list))
       ) {
         n_lambda <- length(lambda_values)
@@ -3987,7 +4054,7 @@ OTProblem_ <- R6::R6Class(
         }
 
         # Without bootstrap draws every score would be 0 and the first lambda wins
-        if (n_boot_lambda < 1L && length(candidates) > 1L) {
+        if (n_boot_epsilon < 1L && length(candidates) > 1L) {
           out$selected_index <- candidates[[1L]]
           out$selected_lambda <- lambda_input_values[[out$selected_index]]
           msg <- sprintf(
@@ -3999,10 +4066,10 @@ OTProblem_ <- R6::R6Class(
           return(out)
         }
 
-        private$set_lambda(lambda_bootstrap)
+        private$set_epsilon(epsilon_bootstrap)
         lambda_metrics <- rep(Inf, n_lambda)
         lambda_metrics[candidates] <- 0
-        for (i in seq_len(n_boot_lambda)) {
+        for (i in seq_len(n_boot_epsilon)) {
           boot_measure <- private$draw_boot_measure()
           lambda_metrics[candidates] <- lambda_metrics[candidates] +
             vapply(
@@ -4011,7 +4078,7 @@ OTProblem_ <- R6::R6Class(
               FUN.VALUE = 0.0,
               boot = boot_measure
             ) /
-              max(n_boot_lambda, 1L)
+              max(n_boot_epsilon, 1L)
         }
 
         out$metrics <- lambda_metrics
@@ -4396,7 +4463,7 @@ NNM <- R6::R6Class(
   public = {
     list(
       setup_arguments = function(
-        lambda = NULL,
+        epsilon = NULL,
         delta = NULL,
         grid.length = 7L,
         cost.function = NULL,
@@ -4409,7 +4476,7 @@ NNM <- R6::R6Class(
         polish = c("none", "auto")
       ) {
         super$setup_arguments(
-          lambda = 0,
+          epsilon = 0,
           delta = NULL,
           grid.length = 1,
           cost.function = cost.function,
@@ -4443,7 +4510,7 @@ NNM <- R6::R6Class(
         }
       },
       choose_hyperparameters = function(...) {
-        self$selected_lambda <- 0.0
+        self$selected_epsilon <- 0.0
       }
     )
   },
@@ -5230,7 +5297,7 @@ cotDualLegacyTrain <- R6::R6Class(
     list(
       ot = "OT",
       setup_arguments = function(
-        lambda = NULL,
+        epsilon = NULL,
         delta = NULL,
         grid.length = 7L,
         cost.function = NULL,
@@ -5245,7 +5312,7 @@ cotDualLegacyTrain <- R6::R6Class(
         lambda.selector.control = list()
       ) {
         super$setup_arguments(
-          lambda,
+          epsilon,
           delta,
           grid.length,
           cost.function,
@@ -5311,23 +5378,23 @@ cotDualLegacyTrain <- R6::R6Class(
         )
         private$parameters <- private$nn_holder$parameters
 
-        lambda_raw <- private$penalty_input_list$lambda
+        lambda_raw <- private$hyper_input_list$epsilon
         lambda_fit <- lambda_raw
         lambda_fit[is.infinite(lambda_fit)] <- self$ot$diameter * 1e5
         lambda_fit[lambda_raw == 0] <- self$ot$diameter / 1e9
 
         # runs faster and more accurately when reversed (small -> large)
         lambda_order <- order(lambda_fit, decreasing = FALSE)
-        private$penalty_list$lambda <- lambda_fit[lambda_order]
+        private$hyper_list$epsilon <- lambda_fit[lambda_order]
         private$rbf_input_order <- private$rbf_input_order[lambda_order]
-        private$penalty_input_list$lambda <- lambda_raw[lambda_order]
+        private$hyper_input_list$epsilon <- lambda_raw[lambda_order]
 
         # start from the first lambda that needs Sinkhorn; lambda = 0 may be NNM
-        first <- which(private$penalty_input_list$lambda != 0)[1L]
+        first <- which(private$hyper_input_list$epsilon != 0)[1L]
         if (is.na(first)) {
           first <- 1L
         }
-        private$lambda <- private$penalty_list$lambda[first]
+        private$lambda <- private$hyper_list$epsilon[first]
 
         # private$niter <- private$ot_niter
         # private$tol <- private$ot_tol
@@ -5422,13 +5489,13 @@ cotDualLegacyTrain <- R6::R6Class(
   },
   private = {
     list(
-      set_lambda = function(l) {
+      set_epsilon = function(l) {
         stopifnot(l >= 0.0)
         stopifnot(l <= Inf)
         if (l == 0.0) {
           l <- self$ot$diameter / 1e9
         }
-        super$set_lambda(l)
+        super$set_epsilon(l)
         if (is.infinite(l)) {
           l <- self$ot$diameter * 1e4
         }
@@ -5445,37 +5512,37 @@ cotDualLegacyTrain <- R6::R6Class(
           NA_real_
         }
       },
-      set_penalties = function(value) {
+      set_hyperparameters = function(value) {
         if (is.list(value)) {
-          if (!all(names(value) %in% c("lambda", "delta"))) {
+          if (!all(names(value) %in% c("epsilon", "delta"))) {
             stop(
-              "If penalties are provided as a list, must be with names in c('lamba', 'delta')"
+              "If hyperparameters are provided as a list, must be with names in c('epsilon', 'delta')"
             )
           }
-          lambda <- value$lambda
+          epsilon <- value$epsilon
           delta <- value$delta
         } else {
           if (any(!is.null(names(value)))) {
-            if (!all(names(value) %in% c("lambda", "delta"))) {
+            if (!all(names(value) %in% c("epsilon", "delta"))) {
               stop(
-                "If penalties are provided as a named vector, must be with names in c('lamba', 'delta')"
+                "If hyperparameters are provided as a named vector, must be with names in c('epsilon', 'delta')"
               )
             }
-            lambda <- value["lambda"]
+            epsilon <- value["epsilon"]
             delta <- value["delta"]
-            names(lambda) <- NULL
+            names(epsilon) <- NULL
             names(delta) <- NULL
           } else {
-            lambda <- value[1]
+            epsilon <- value[1]
             delta <- NA_real_
             if (length(value) > 1) {
               warning(
-                "For unnamed vectors, only the first number is used to set the OT penalty, lambda. Other values are ignored."
+                "For unnamed vectors, only the first number is used to set epsilon. Other values are ignored."
               )
             }
           }
         }
-        private$set_lambda(lambda)
+        private$set_epsilon(epsilon)
         private$set_delta(delta)
       },
       dual_eval_obj = function(w, sinkhorn_niter = 20L, sinkhorn_tol = 1e-3) {
@@ -5903,7 +5970,7 @@ cotDualTrain <- R6::R6Class(
   public = {
     list(
       setup_arguments = function(
-        lambda = NULL,
+        epsilon = NULL,
         delta = NULL,
         grid.length = 7L,
         cost.function = NULL,
@@ -5918,7 +5985,7 @@ cotDualTrain <- R6::R6Class(
         lambda.selector.control = list()
       ) {
         super$setup_arguments(
-          lambda,
+          epsilon,
           delta,
           grid.length,
           cost.function,
@@ -6748,7 +6815,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
   inherit = cotDualLegacyTrain,
   public = list(
     setup_arguments = function(
-      lambda = NULL,
+      epsilon = NULL,
       delta = NULL,
       grid.length = 7L,
       cost.function = NULL,
@@ -6766,7 +6833,7 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
         stop("dual.solver = 'fixed_point' requires debias = TRUE.")
       }
       super$setup_arguments(
-        lambda,
+        epsilon,
         delta,
         grid.length,
         cost.function,
@@ -6845,12 +6912,12 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
       private$lambda_order <- match.arg(fixed_point_lambda_order)
       private$warm_start_mix <- as.numeric(fixed_point_warm_start_mix)
       ord <- order(
-        private$penalty_list$lambda,
+        private$hyper_list$epsilon,
         decreasing = private$lambda_order == "descending"
       )
-      private$penalty_list$lambda <- private$penalty_list$lambda[ord]
+      private$hyper_list$epsilon <- private$hyper_list$epsilon[ord]
       private$rbf_input_order <- private$rbf_input_order[ord]
-      private$penalty_input_list$lambda <- private$penalty_input_list$lambda[
+      private$hyper_input_list$epsilon <- private$hyper_input_list$epsilon[
         ord
       ]
       super$solve(
@@ -6897,14 +6964,14 @@ cotDualEntropyFixedPointTrain <- R6::R6Class(
     pending_weights = NULL,
     accepted_weights = NULL,
     fp_iteration = 0L,
-    set_lambda = function(l) {
+    set_epsilon = function(l) {
       # save weights before changing the entropy scale
       warm <- if (is.null(private$pending_weights)) {
         self$weights
       } else {
         private$pending_weights
       }
-      super$set_lambda(l)
+      super$set_epsilon(l)
       private$pending_weights <- warm$detach()$clone()
       private$accepted_weights <- warm$detach()$clone()
     },

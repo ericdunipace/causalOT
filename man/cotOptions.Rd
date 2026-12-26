@@ -33,7 +33,9 @@ cotOptions(
 )
 }
 \arguments{
-\item{lambda}{The entropy penalty in solver cost units. The default,
+\item{lambda}{The entropy penalty in solver cost units. This is the
+\code{epsilon} of the optimal transport distance in \code{\link[=ot_distance]{ot_distance()}} and
+\code{\link[=OTProblem]{OTProblem()}}. The default,
 \code{"auto"}, selects one positive value before fitting by predicting binary
 treatment from pooled covariates. A numeric scalar or vector specifies
 fixed candidates and \code{NULL} fits a default grid. \code{"auto"} requires

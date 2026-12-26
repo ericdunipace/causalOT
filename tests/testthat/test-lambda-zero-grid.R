@@ -10,7 +10,7 @@ testthat::test_that("default grid starts at lambda = 0 and fits it as exact NNM"
     dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::COT$new(x, y, options = options)
   p <- fit$.__enclos_env__$private$optimizer$.__enclos_env__$private
-  grid <- p$penalty_input_list$lambda
+  grid <- p$hyper_input_list$epsilon
   d <- p$ot_objects[[ls(p$ot_objects)]]$diameter
   testthat::expect_length(grid, 8L)
   testthat::expect_identical(sum(grid == 0), 1L)
@@ -48,8 +48,8 @@ testthat::test_that("lambda = 0 does not change the fits at the other lambdas", 
     p1 <- with_zero$.__enclos_env__$private$optimizer$.__enclos_env__$private
     p2 <- without$.__enclos_env__$private$optimizer$.__enclos_env__$private
     for (lam in c(.05, 2)) {
-      e1 <- p1$weights_list[[which(p1$penalty_input_list$lambda == lam)]][[1L]]
-      e2 <- p2$weights_list[[which(p2$penalty_input_list$lambda == lam)]][[1L]]
+      e1 <- p1$weights_list[[which(p1$hyper_input_list$epsilon == lam)]][[1L]]
+      e2 <- p2$weights_list[[which(p2$hyper_input_list$epsilon == lam)]][[1L]]
       testthat::expect_identical(as.numeric(e1[[ls(e1)]]$to(device = "cpu")),
         as.numeric(e2[[ls(e2)]]$to(device = "cpu")))
     }
@@ -71,9 +71,9 @@ testthat::test_that("a selected lambda = 0 returns NNM weights for each solver a
     fit <- causalOT:::COT$new(x, y, options = options)
     fit$solve()
     opt <- fit$.__enclos_env__$private$optimizer
-    grid <- opt$.__enclos_env__$private$penalty_input_list$lambda
+    grid <- opt$.__enclos_env__$private$hyper_input_list$epsilon
     fit$grid_search(.rbf.eligible = grid == 0)
-    testthat::expect_identical(opt$selected_lambda, 0)
+    testthat::expect_identical(opt$selected_epsilon, 0)
     testthat::expect_identical(opt$info()$hyperparam.metrics$lambda.selector, "auto")
     testthat::expect_equal(fit$weights, w_nnm, tolerance = 1e-14)
   }
@@ -100,7 +100,7 @@ testthat::test_that("balance functions keep the default grid strictly positive",
   options <- causalOT::cotOptions(lambda = "auto", balance.formula = "~X1+X2",
     dtype = torch::torch_double(), device = torch::torch_device("cpu"))
   fit <- causalOT:::COT$new(x, y, options = options)
-  grid <- fit$.__enclos_env__$private$optimizer$.__enclos_env__$private$penalty_input_list$lambda
+  grid <- fit$.__enclos_env__$private$optimizer$.__enclos_env__$private$hyper_input_list$epsilon
   testthat::expect_true(all(grid > 0))
   testthat::expect_length(grid, 8L)
 })

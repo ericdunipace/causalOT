@@ -170,14 +170,14 @@ or the Sinkhorn divergence [@genevay2018learning; @feydy2019interpolating]:
 \[ S_\lambda(a,b) - 0.5 S_\lambda(a,a) - 0.5 S_\lambda(b,b). \]
 The linear constraint on the problem bounds the balance functions within some distance $\delta$ of their original standard deviation, $\sigma$.
 
-With this detail, we then need to specify which optimal transport problem we're using, the various penalty parameters, etc. to do this, we use the `setup_arguments` function below:
+With this detail, we then need to specify which optimal transport problem we're using, the various penalty parameters, etc. to do this, we use the `setup_arguments` function below (the `epsilon` argument is the $\lambda$ in the equations above):
 
 
 ```r
 otp$setup_arguments(
-  lambda = NULL, # penalty values of the optimal transport (OT) distances to try
+  epsilon = NULL, # entropic regularization values of the optimal transport (OT) distances to try
   delta = NULL, # constraint values to try for balancing functinos
-  grid.length = 7L, # number of values of lambda and delta to try
+  grid.length = 7L, # number of values of epsilon and delta to try
   # if none are provided
   cost.function = NULL, # the ground cost to use between covariates
   # default is the Euclidean distance
@@ -220,19 +220,19 @@ Since the objects are passed by reference, the weights of the measure object tha
 
 *Note:* the dual optimization method currently available for the `COT` method in the `calc_weight` function is not implemented for `OTProblem` objects. Thus, these optimization problems will possibly take longer to solve.
 
-We have run the function with a variety of `lambda` parameters chosen by the `OTProblem` object. We should select one to move forward with.
+We have run the function with a variety of `epsilon` parameters chosen by the `OTProblem` object. We should select one to move forward with.
 
 ```r
 otp$choose_hyperparameters(
-  n_boot_lambda = 100L, #Number of bootstrap iterations to choose lambda
+  n_boot_epsilon = 100L, #Number of bootstrap iterations to choose epsilon
   n_boot_delta = 1000L, #Number of bootstrap iterations to choose delta
-  lambda_bootstrap = Inf # penalty parameter to use for OT distances
+  epsilon_bootstrap = Inf # epsilon to use for OT distances
 )
 ```
-The `delta` parameter wasn't used so we only select the values of `lambda`. This gives us a final value of lambda of 
+The `delta` parameter wasn't used so we only select the values of `epsilon`. This gives us a final value of epsilon of 
 
 ```r
-otp$selected_lambda
+otp$selected_epsilon
 #> [1] Inf
 ```
 and final weights of 
@@ -241,7 +241,7 @@ and final weights of
 as.numeric(m_source$weights)
 #> [1] 2.489658e-01 1.233070e-01 1.145063e-09 6.277272e-01 4.190680e-08
 ```
-We can also see the final value of the optimal transport problem with the chosen value of `lambda` and weights.
+We can also see the final value of the optimal transport problem with the chosen value of `epsilon` and weights.
 
 ```r
 otp$loss
@@ -268,9 +268,9 @@ otp <- OTProblem(m_source, m_target)
 
 ```r
 otp$setup_arguments(
-  lambda = NULL, # penalty values of the optimal transport (OT) distances to try
+  epsilon = NULL, # entropic regularization values of the optimal transport (OT) distances to try
   delta = NULL, # constraint values to try for balancing functinos
-  grid.length = 7L, # number of values of lambda and delta to try
+  grid.length = 7L, # number of values of epsilon and delta to try
   # if none are provided
   cost.function = NULL, # the ground cost to use between covariates
   # default is the Euclidean distance
@@ -301,9 +301,9 @@ otp$solve(
 
 ```r
 otp$choose_hyperparameters(
-  n_boot_lambda = 100L, #Number of bootstrap iterations to choose lambda
+  n_boot_epsilon = 100L, #Number of bootstrap iterations to choose epsilon
   n_boot_delta = 1000L, #Number of bootstrap iterations to choose delta
-  lambda_bootstrap = Inf # penalty parameter to use for OT distances
+  epsilon_bootstrap = Inf # epsilon to use for OT distances
 )
 ```
 6. You're done!
@@ -397,7 +397,7 @@ Then we can optimize the weights targeting the moments in a bit of a hacky way.
 ot_targ <- NULL
 for(meas in all.target.measures) {
   ot_targ <- OTProblem(meas, meas)
-  ot_targ$setup_arguments(lambda = 100)
+  ot_targ$setup_arguments(epsilon = 100)
   ot_targ$solve(torch_optim = torch::optim_lbfgs,
                 torch_args = list(line_search_fn = "strong_wolfe"))
 }
@@ -450,13 +450,13 @@ otc <- OTProblem(c$detach(), # don't update c
 otd <- OTProblem(d$detach(), # don't update c
                  pseudo_d)
 ```
-Then we setup the arguments. For simplicity, we will set `lambda = 0.1`.
+Then we setup the arguments. For simplicity, we will set `epsilon = 0.1`.
 
 ```r
-ota$setup_arguments(lambda = .1)
-otb$setup_arguments(lambda = .1)
-otc$setup_arguments(lambda = .1)
-otd$setup_arguments(lambda = .1)
+ota$setup_arguments(epsilon = .1)
+otb$setup_arguments(epsilon = .1)
+otc$setup_arguments(epsilon = .1)
+otd$setup_arguments(epsilon = .1)
 ```
 Then we setup our optimizer at the main site
 
@@ -572,13 +572,13 @@ otd <- OTProblem(d$detach(), # don't update c
                  pseudo_d)
 ```
 
-and setup the arguments. For simplicity, we will set `lambda = 0.1`.
+and setup the arguments. For simplicity, we will set `epsilon = 0.1`.
 
 ```r
-ota$setup_arguments(lambda = .1)
-otb$setup_arguments(lambda = .1)
-otc$setup_arguments(lambda = .1)
-otd$setup_arguments(lambda = .1)
+ota$setup_arguments(epsilon = .1)
+otb$setup_arguments(epsilon = .1)
+otc$setup_arguments(epsilon = .1)
+otd$setup_arguments(epsilon = .1)
 ```
 
 Then we solve for the barycenters.
@@ -608,7 +608,7 @@ ot_overall <-
   OTProblem(pseudo_d$detach(),
             pseudo)
 
-ot_overall$setup_arguments(lambda = 0.1)
+ot_overall$setup_arguments(epsilon = 0.1)
 
 
 ot_overall$solve(torch_optim = torch::optim_rmsprop)
