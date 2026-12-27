@@ -76,6 +76,7 @@ Collate:
     'cotClass.R'
     'cotNewtonPolish.R'
     'cotOOP.R'
+    'cotSinkhorn.R'
     'cot_opts.R'
     'lambdaSelectors.R'
     'likelihoodClass.R'

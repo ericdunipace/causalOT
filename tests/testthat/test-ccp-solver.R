@@ -230,7 +230,7 @@ testthat::test_that("ccp fast path does not mutate the fixed y self potential", 
   cot <- causalOT:::COT$new(source = x, target = y, options = opt)
   priv <- cot$.__enclos_env__$private$optimizer$.__enclos_env__$private
   ot <- priv$ot_objects[[ls(priv$ot_objects)[[1L]]]]
-  ot$sinkhorn_cot(niter = 50L, tol = 1e-5)
+  ot$sinkhorn_opt(niter = 50L, tol = 1e-5)
   g_yy_before <- as.numeric(ot$potentials$g_yy$to(device = "cpu"))
   cot$solve()
 

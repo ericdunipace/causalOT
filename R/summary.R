@@ -378,3 +378,163 @@ plot.causalWeights <- function(x, r_eff = NULL, epsilon, p = 2, cost = NULL,
   print(plot(summary.object))
   return(invisible(summary.object))
 }
+
+#' @include weightsClass.R
+#' @export
+#' @describeIn ot_distance method for causalWeights class
+#' @method ot_distance causalWeights
+ot_distance.causalWeights <- function(
+  x1,
+  x2 = NULL,
+  a = NULL,
+  b = NULL,
+  epsilon,
+  p = 2,
+  cost = NULL,
+  debias = TRUE,
+  online.cost = "auto",
+  diameter = NULL,
+  niter = 1000,
+  tol = 1e-7,
+  penalty = deprecated()
+) {
+  stopifnot(inherits(x1, "causalWeights"))
+
+  if (lifecycle::is_present(penalty)) {
+    lifecycle::deprecate_warn(
+      when = "2.0.0",
+      what = "ot_distance(penalty)",
+      with = "ot_distance(epsilon)"
+    )
+    if (!missing(epsilon)) {
+      stop("Give `epsilon` only; `penalty` is deprecated.")
+    }
+    epsilon <- penalty
+  }
+
+  cw <- x1
+  dh <- x1@data
+
+  if (missing(epsilon) || is.null(epsilon) || is.na(epsilon)) {
+    warning(
+      "`epsilon` not provided. Using the estimated cost diameter as `epsilon`."
+    )
+    maxes <- apply(dh@x, 2, max)
+    mins <- apply(dh@x, 2, min)
+
+    epsilon <- 1 / p * sum((maxes - mins)^p)
+  }
+
+  stopifnot(epsilon > 0.0)
+
+  if (cw@estimand == "ATE") {
+    x0 <- get_x0(dh)
+    x1 <- get_x1(dh)
+    x <- get_x(dh)
+    z <- get_z(dh)
+    b <- renormalize(get_w(dh))
+    a0_init <- renormalize(b[z == 0])
+    a1_init <- renormalize(b[z == 1])
+
+    ot0_init <- OT$new(
+      x = x0,
+      y = x,
+      a = a0_init,
+      b = b,
+      epsilon = epsilon,
+      cost = cost,
+      p = p,
+      debias = debias,
+      tensorized = online.cost,
+      diameter = diameter
+    )
+    ot1_init <- OT$new(
+      x = x1,
+      y = x,
+      a = a1_init,
+      b = b,
+      epsilon = epsilon,
+      cost = cost,
+      p = p,
+      debias = debias,
+      tensorized = online.cost,
+      diameter = diameter
+    )
+
+    ot0 <- OT$new(
+      x = x0,
+      y = x,
+      a = renormalize(cw@w0),
+      b = b,
+      epsilon = epsilon,
+      cost = cost,
+      p = p,
+      debias = debias,
+      tensorized = online.cost,
+      diameter = diameter
+    )
+    ot1 <- OT$new(
+      x = x1,
+      y = x,
+      a = renormalize(cw@w1),
+      b = b,
+      epsilon = epsilon,
+      cost = cost,
+      p = p,
+      debias = debias,
+      tensorized = online.cost,
+      diameter = diameter
+    )
+
+    return(list(
+      pre = c(
+        control = as_numeric(loss_select(ot0_init, niter, tol)),
+        treated = as_numeric(loss_select(ot1_init, niter, tol))
+      ),
+      post = c(
+        control = as_numeric(loss_select(ot0, niter, tol)),
+        treated = as_numeric(loss_select(ot1, niter, tol))
+      )
+    ))
+  } else if (cw@estimand == "ATT" || cw@estimand == "ATC") {
+    x0 <- get_x0(dh)
+    x1 <- get_x1(dh)
+    w <- get_w(dh)
+    z <- get_z(dh)
+    a_init <- renormalize(w[z == 0])
+    b_init <- renormalize(w[z == 1])
+  } else {
+    stop("Estimand not found!")
+  }
+
+  ot_init <- OT$new(
+    x = x0,
+    y = x1,
+    a = a_init,
+    b = b_init,
+    epsilon = epsilon,
+    cost = cost,
+    p = p,
+    debias = debias,
+    tensorized = online.cost,
+    diameter = diameter
+  )
+
+  ot_final <- OT$new(
+    x = x0,
+    y = x1,
+    a = renormalize(cw@w0),
+    b = renormalize(cw@w1),
+    epsilon = epsilon,
+    cost = cost,
+    p = p,
+    debias = debias,
+    tensorized = online.cost,
+    diameter = diameter
+  )
+
+  return(list(
+    pre = as_numeric(loss_select(ot_init, niter, tol)),
+    post = as_numeric(loss_select(ot_final, niter, tol))
+  ))
+}
