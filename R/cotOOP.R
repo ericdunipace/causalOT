@@ -4104,14 +4104,11 @@ OTProblem_ <- R6::R6Class(
             x <- measure_1$.__enclos_env__$private$data_
             y <- measure_2$.__enclos_env__$private$data_
 
-            if (x$requires_grad) {
-              update_cost(ot$C_xy, x, y$detach())
-              if (ot$debias) update_cost(ot$C_xx, x, x$detach())
-            }
-            if (y$requires_grad) {
-              update_cost(ot$C_yx, y, x$detach())
-              if (ot$debias) update_cost(ot$C_yy, y, y$detach())
-            }
+            moved <- c(
+              if (a_1 == "x" || x$requires_grad) "x",
+              if (a_2 == "x" || y$requires_grad) "y"
+            )
+            ot$update_points(x, y, moved = moved)
             has_grad <- TRUE
           } else {
             has_grad <- FALSE
@@ -4717,27 +4714,40 @@ OTProblem_$set("private", "eval_lambda", function(wts, boot) {
       p2_add <- prob_hold[[2]]
       if (p1_add == add) {
         private$ot_objects[[i]]$a <- w_star
-        if (meas$adapt == "x") {
-          update_cost(
-            private$ot_objects[[i]]$C_xy,
-            w$detach(), #w should be the data values in this case, not weights
-            private$measures[[p2_add]]$x$detach()
-          )
-        }
       } else if (p2_add == add) {
         private$ot_objects[[i]]$b <- w_star
-        if (meas$adapt == "x") {
-          update_cost(
-            private$ot_objects[[i]]$C_yx,
-            w$detach(), #w should be the data values in this case, not weights
-            private$measures[[p1_add]]$x$detach()
-          )
-        }
       } else {
         stop("Problem address not found. You found a bug!")
       }
     }
   }
+
+  # costs of the candidate points. By problem, not by measure, so that with two
+  # adapted sides both are at their candidate values
+  points <- function(add) {
+    if (private$measures[[add]]$adapt == "x" && add %in% wt_adds) {
+      wts[[add]]$detach() # the data values in this case, not weights
+    } else {
+      private$measures[[add]]$x$detach()
+    }
+  }
+  for (p in prob_adds) {
+    prob_hold <- private$problems[[p]]
+    p1_add <- prob_hold[[1]]
+    p2_add <- prob_hold[[2]]
+    moved <- c(
+      if (private$measures[[p1_add]]$adapt == "x") "x",
+      if (private$measures[[p2_add]]$adapt == "x") "y"
+    )
+    if (length(moved) > 0) {
+      private$ot_objects[[p]]$update_points(
+        points(p1_add),
+        points(p2_add),
+        moved = moved
+      )
+    }
+  }
+
   if (is.finite(private$ot_objects[[i]]$epsilon)) {
     for (o in ls(private$ot_objects)) {
       private$ot_objects[[o]]$sinkhorn_opt(20, 1e-3)

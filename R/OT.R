@@ -498,6 +498,26 @@ sinkhorn_anderson_m_xy <- 10L
 sinkhorn_anderson_m_xx <- 3L
 
 
+# Rebuild the costs after the points in `moved` change. The second argument of each
+# cost is detached so the gradient in a side's points comes from one cross cost only.
+# The self cost of a side that didn't move is left alone so its potential stays valid
+OT$set("public", "update_points", function(x, y, moved = c("x", "y")) {
+  if (!all(moved %in% c("x", "y"))) {
+    stop("moved must be a subset of c('x', 'y')")
+  }
+  update_cost(self$C_xy, x, y$detach())
+  update_cost(self$C_yx, y, x$detach())
+  if (isTRUE(self$debias)) {
+    if ("x" %in% moved) {
+      update_cost(self$C_xx, x, x$detach())
+    }
+    if ("y" %in% moved) {
+      update_cost(self$C_yy, y, y$detach())
+    }
+  }
+  return(invisible(self))
+})
+
 OT$set("public", "sinkhorn_opt", function(niter = 1e3, tol = 1e-7) {
   # epsilon = 0 and Inf don't need Sinkhorn, see exact_ot_dist, inf_sinkhorn_dist
   if (is.finite(self$epsilon) && as.numeric(self$epsilon) > 0) {
@@ -1424,6 +1444,34 @@ cost_bilinear <- function(C, u, v) {
   u$dot(C$data$matmul(v))
 }
 
+# a'C(x, y)b. If the points of both sides need gradients, C_xy has the one in x and
+# C_yx the one in y, so L_yx only adds its gradient. The weights are detached there
+# because L_xy already has their gradient
+cross_bilinear <- function(OT) {
+  a <- OT$a
+  b <- OT$b
+  if (!cost_requires_grad(OT$C_yx)) {
+    return(cost_bilinear(OT$C_xy, a, b))
+  }
+  if (!cost_requires_grad(OT$C_xy)) {
+    return(cost_bilinear(OT$C_yx, b, a))
+  }
+  L_xy <- cost_bilinear(OT$C_xy, a, b)
+  L_yx <- cost_bilinear(OT$C_yx, b$detach(), a$detach())
+  L_xy + L_yx - L_yx$detach()
+}
+
+# u'C(x, x)u / 2. C is built from (x, x$detach()), so its gradient in x is already
+# half of the full one and only the value should be halved. Same for the weights
+# with one u detached
+self_bilinear <- function(C, u) {
+  if (!cost_requires_grad(C)) {
+    return(cost_bilinear(C, u, u) * 0.5)
+  }
+  s <- cost_bilinear(C, u$detach(), u)
+  s - s$detach() * 0.5
+}
+
 energy_dist <- function(OT) {
   if (!inherits(OT, "OT")) {
     stop("Must be an OT object")
@@ -1431,17 +1479,9 @@ energy_dist <- function(OT) {
   if (!OT$debias) {
     stop("Must have option debias set to TRUE for energy distance")
   }
-  a <- OT$a
-  b <- OT$b
-  loss_cross <- if (cost_requires_grad(OT$C_yx)) {
-    cost_bilinear(OT$C_yx, b, a)
-  } else {
-    cost_bilinear(OT$C_xy, a, b)
-  }
-
-  loss <- loss_cross -
-    cost_bilinear(OT$C_xx, a, a) * 0.5 -
-    cost_bilinear(OT$C_yy, b, b) * 0.5
+  loss <- cross_bilinear(OT) -
+    self_bilinear(OT$C_xx, OT$a) -
+    self_bilinear(OT$C_yy, OT$b)
 
   return(loss)
 }
@@ -1454,13 +1494,8 @@ inf_sinkhorn_dist <- function(OT) {
   if (OT$debias) {
     return(energy_dist(OT))
   }
-  loss <- if (cost_requires_grad(OT$C_yx)) {
-    cost_bilinear(OT$C_yx, OT$b, OT$a)
-  } else {
-    cost_bilinear(OT$C_xy, OT$a, OT$b)
-  }
 
-  return(loss)
+  return(cross_bilinear(OT))
 }
 
 # epsilon = 0. The self terms of the debiased distance are 0, so debias doesn't

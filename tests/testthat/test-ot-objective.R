@@ -985,3 +985,320 @@ testthat::test_that("the mirror solver stops with the eligibility reason", {
   cot <- causalOT:::COT$new(source = x, target = y, options = opt)
   testthat::expect_error(cot$solve(), "solver = 'ccp'.*requires tensorized costs")
 })
+
+testthat::test_that("adapted points match a fresh OT at finite epsilon", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261229)
+  x1 <- matrix(stats::rnorm(20), 10, 2)
+  x2 <- matrix(stats::rnorm(24), 12, 2) + 1
+  z1 <- x1 * 0.7 + 0.5
+  z2 <- x2 * 1.2 - 0.4
+  w1 <- stats::rexp(10)
+  w1 <- w1 / sum(w1)
+  w2 <- stats::rexp(12)
+  w2 <- w2 / sum(w2)
+  h <- 1e-4
+
+  for (online in c("tensorized", "online")) {
+    for (side in c("1", "2", "both")) {
+      lab <- paste(online, "side", side)
+      move_1 <- side != "2"
+      move_2 <- side != "1"
+      m1 <- Measure(x = x1, weights = w1, adapt = if (move_1) "x" else "none",
+                    dtype = torch::torch_float64())
+      m2 <- Measure(x = x2, weights = w2, adapt = if (move_2) "x" else "none",
+                    dtype = torch::torch_float64())
+      ot <- OTProblem(m1, m2)
+      ot$setup_arguments(epsilon = 1, debias = TRUE, cost.online = online,
+                         ot_niter = 5000, ot_tol = 1e-12)
+      ot$.__enclos_env__$private$set_epsilon(1)
+
+      # solve at the first points, then move them
+      ot$loss
+      if (move_1) m1$x <- z1
+      if (move_2) m2$x <- z2
+      loss <- ot$loss
+      loss$backward()
+
+      x_t <- torch::torch_tensor(if (move_1) z1 else x1, dtype = torch::torch_float64(),
+                                 requires_grad = move_1)
+      y_t <- torch::torch_tensor(if (move_2) z2 else x2, dtype = torch::torch_float64(),
+                                 requires_grad = move_2)
+      fresh <- causalOT:::OT$new(x = x_t, y = y_t, a = w1, b = w2, epsilon = 1,
+                                 debias = TRUE, tensorized = online)
+      fresh$sinkhorn_opt(5000, 1e-12)
+      loss_f <- causalOT:::sinkhorn_dist(fresh)
+      loss_f$backward()
+
+      testthat::expect_equal(loss$item(), loss_f$item(), tolerance = 1e-9, label = lab)
+
+      # and a finite difference, which also catches a doubled gradient
+      if (move_1) {
+        g <- as.matrix(m1$x$grad)
+        testthat::expect_equal(g, as.matrix(x_t$grad), tolerance = 1e-8, label = lab)
+        e <- matrix(0, 10, 2)
+        e[3, 1] <- h
+        m1$x <- z1 + e
+        up <- ot$loss$item()
+        m1$x <- z1 - e
+        down <- ot$loss$item()
+        m1$x <- z1
+        testthat::expect_equal(g[3, 1], (up - down) / (2 * h), tolerance = 1e-5,
+                               label = paste(lab, "gradient in x"))
+      }
+      if (move_2) {
+        g <- as.matrix(m2$x$grad)
+        testthat::expect_equal(g, as.matrix(y_t$grad), tolerance = 1e-8, label = lab)
+        e <- matrix(0, 12, 2)
+        e[5, 2] <- h
+        m2$x <- z2 + e
+        up <- ot$loss$item()
+        m2$x <- z2 - e
+        down <- ot$loss$item()
+        m2$x <- z2
+        testthat::expect_equal(g[5, 2], (up - down) / (2 * h), tolerance = 1e-5,
+                               label = paste(lab, "gradient in y"))
+      }
+    }
+  }
+})
+
+testthat::test_that("adapted points match finite differences at infinite epsilon", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261230)
+  x1 <- matrix(stats::rnorm(12), 6, 2)
+  x2 <- matrix(stats::rnorm(14), 7, 2) + 1
+  z1 <- x1 * 0.7 + 0.5
+  z2 <- x2 * 1.2 - 0.4
+  w1 <- stats::rexp(6)
+  w1 <- w1 / sum(w1)
+  w2 <- stats::rexp(7)
+  w2 <- w2 / sum(w2)
+  h <- 1e-5
+
+  # the exact value for the Euclidean cost, straight from the points
+  value <- function(x, y, debias) {
+    D <- as.matrix(stats::dist(rbind(x, y)))
+    s <- if (debias) c(w1, -w2) else NULL
+    if (debias) -0.5 * sum(s * (D %*% s)) else sum(w1 * (D[1:6, 7:13] %*% w2))
+  }
+
+  for (online in c("tensorized", "online")) {
+    for (debias in c(TRUE, FALSE)) {
+      for (side in c("1", "2", "both")) {
+        lab <- paste(online, "side", side, "debias", debias)
+        move_1 <- side != "2"
+        move_2 <- side != "1"
+        m1 <- Measure(x = x1, weights = w1, adapt = if (move_1) "x" else "none",
+                      dtype = torch::torch_float64())
+        m2 <- Measure(x = x2, weights = w2, adapt = if (move_2) "x" else "none",
+                      dtype = torch::torch_float64())
+        ot <- OTProblem(m1, m2)
+        ot$setup_arguments(epsilon = 1, debias = debias, cost.online = online,
+                           cost.function = causalOT:::euclidean_cost)
+        ot$.__enclos_env__$private$set_epsilon(Inf)
+        if (move_1) m1$x <- z1
+        if (move_2) m2$x <- z2
+        x <- if (move_1) z1 else x1
+        y <- if (move_2) z2 else x2
+        loss <- ot$loss
+        loss$backward()
+        testthat::expect_equal(loss$item(), value(x, y, debias), tolerance = 1e-8,
+                               label = lab)
+
+        if (move_1) {
+          fd <- matrix(0, 6, 2)
+          for (k in seq_along(fd)) {
+            up <- down <- x
+            up[k] <- up[k] + h
+            down[k] <- down[k] - h
+            fd[k] <- (value(up, y, debias) - value(down, y, debias)) / (2 * h)
+          }
+          testthat::expect_equal(as.matrix(m1$x$grad), fd, tolerance = 1e-6,
+                                 label = paste(lab, "gradient in x"))
+        }
+        if (move_2) {
+          fd <- matrix(0, 7, 2)
+          for (k in seq_along(fd)) {
+            up <- down <- y
+            up[k] <- up[k] + h
+            down[k] <- down[k] - h
+            fd[k] <- (value(x, up, debias) - value(x, down, debias)) / (2 * h)
+          }
+          testthat::expect_equal(as.matrix(m2$x$grad), fd, tolerance = 1e-6,
+                                 label = paste(lab, "gradient in y"))
+        }
+      }
+    }
+  }
+})
+
+testthat::test_that("weight gradients at infinite epsilon are not doubled", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261231)
+  x <- matrix(stats::rnorm(12), 6, 2)
+  y <- matrix(stats::rnorm(14), 7, 2) + 1
+  w1 <- stats::rexp(6)
+  w1 <- w1 / sum(w1)
+  w2 <- stats::rexp(7)
+  w2 <- w2 / sum(w2)
+  D <- as.matrix(stats::dist(rbind(x, y)))^2 / 2
+  self_a <- as.numeric(D[1:6, 1:6] %*% w1)
+  self_b <- as.numeric(D[7:13, 7:13] %*% w2)
+  cross_a <- as.numeric(D[1:6, 7:13] %*% w2)
+  cross_b <- as.numeric(t(D[1:6, 7:13]) %*% w1)
+
+  for (online in c("tensorized", "online")) {
+    # with and without gradients in the points
+    for (points in c(FALSE, TRUE)) {
+      for (debias in c(TRUE, FALSE)) {
+        lab <- paste(online, "points", points, "debias", debias)
+        x_t <- torch::torch_tensor(x, dtype = torch::torch_float64(), requires_grad = points)
+        y_t <- torch::torch_tensor(y, dtype = torch::torch_float64(), requires_grad = points)
+        a <- torch::torch_tensor(w1, dtype = torch::torch_float64(), requires_grad = TRUE)
+        b <- torch::torch_tensor(w2, dtype = torch::torch_float64(), requires_grad = TRUE)
+        ot <- causalOT:::OT$new(x = x_t, y = y_t, a = w1, b = w2, epsilon = Inf,
+                                debias = debias, tensorized = online)
+        ot$a <- a
+        ot$b <- b
+        causalOT:::inf_sinkhorn_dist(ot)$backward()
+        testthat::expect_equal(as.numeric(a$grad), cross_a - debias * self_a,
+                               tolerance = 1e-8, label = paste(lab, "a"))
+        testthat::expect_equal(as.numeric(b$grad), cross_b - debias * self_b,
+                               tolerance = 1e-8, label = paste(lab, "b"))
+      }
+    }
+  }
+})
+
+testthat::test_that("update_points leaves the self cost of a fixed side alone", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261232)
+  x <- torch::torch_tensor(matrix(stats::rnorm(20), 10, 2), dtype = torch::torch_float64())
+  y <- torch::torch_tensor(matrix(stats::rnorm(24), 12, 2), dtype = torch::torch_float64())
+
+  for (online in c("tensorized", "online")) {
+    ot <- causalOT:::OT$new(x = x, y = y, epsilon = 1, debias = TRUE, tensorized = online)
+    ot$sinkhorn_opt(1000, 1e-8)
+    priv <- ot$.__enclos_env__$private
+    testthat::expect_true(priv$g_yy_current(1e-8))
+    C_xx <- ot$C_xx$data
+    C_yy <- ot$C_yy$data
+
+    testthat::expect_identical(ot$update_points(x + 1, y, moved = "x"), ot)
+    testthat::expect_identical(ot$C_yy$data, C_yy)
+    testthat::expect_false(identical(ot$C_xx$data, C_xx))
+    testthat::expect_true(priv$g_yy_current(1e-8))
+
+    C_xx <- ot$C_xx$data
+    ot$update_points(x + 1, y * 2, moved = "y")
+    testthat::expect_identical(ot$C_xx$data, C_xx)
+    testthat::expect_false(identical(ot$C_yy$data, C_yy))
+    testthat::expect_false(priv$g_yy_current(1e-8))
+
+    testthat::expect_error(ot$update_points(x, y, moved = "z"), "subset")
+  }
+
+  # no self costs to update
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 1, debias = FALSE)
+  ot$update_points(x + 1, y)
+  testthat::expect_null(ot$C_xx)
+  testthat::expect_null(ot$C_yy)
+})
+
+testthat::test_that("eval_lambda scores the candidate points", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261233)
+  x1 <- matrix(stats::rnorm(20), 10, 2)
+  x2 <- matrix(stats::rnorm(24), 12, 2) + 1
+  z1 <- x1 * 0.7 + 0.5
+  z2 <- x2 * 1.2 - 0.4
+
+  for (online in c("tensorized", "online")) {
+    for (eps in c(1, Inf)) {
+      for (side in c("1", "2", "both")) {
+        lab <- paste(online, "side", side, "epsilon", eps)
+        move_1 <- side != "2"
+        move_2 <- side != "1"
+        m1 <- Measure(x = x1, adapt = if (move_1) "x" else "none",
+                      dtype = torch::torch_float64())
+        m2 <- Measure(x = x2, adapt = if (move_2) "x" else "none",
+                      dtype = torch::torch_float64())
+        ot <- OTProblem(m1, m2)
+        ot$setup_arguments(epsilon = 1, debias = TRUE, cost.online = online)
+        priv <- ot$.__enclos_env__$private
+        priv$set_epsilon(eps)
+        torch::torch_manual_seed(2)
+        boot <- priv$draw_boot_measure()
+
+        # the candidate isn't the point the measures are at
+        wts <- priv$parameters_get_set(clone = TRUE)
+        if (move_1) {
+          wts[[rlang::obj_address(m1)]] <- torch::torch_tensor(z1, dtype = torch::torch_float64())
+        }
+        if (move_2) {
+          wts[[rlang::obj_address(m2)]] <- torch::torch_tensor(z2, dtype = torch::torch_float64())
+        }
+        score <- priv$eval_lambda(wts, boot)
+
+        w1 <- as.numeric(boot[[rlang::obj_address(m1)]])
+        w2 <- as.numeric(boot[[rlang::obj_address(m2)]])
+        fresh <- causalOT:::OT$new(x = if (move_1) z1 else x1, y = if (move_2) z2 else x2,
+                                   a = w1 / sum(w1), b = w2 / sum(w2), epsilon = eps,
+                                   debias = TRUE, tensorized = online)
+        cur <- priv$ot_objects[[ls(priv$ot_objects)]]
+        for (C in c("C_xy", "C_yx", "C_xx", "C_yy")) {
+          if (online == "tensorized") {
+            testthat::expect_equal(as.matrix(cur[[C]]$data), as.matrix(fresh[[C]]$data),
+                                   tolerance = 1e-10, label = paste(lab, C))
+          } else {
+            testthat::expect_equal(as.matrix(cur[[C]]$data$x), as.matrix(fresh[[C]]$data$x),
+                                   tolerance = 1e-10, label = paste(lab, C, "x"))
+            testthat::expect_equal(as.matrix(cur[[C]]$data$y), as.matrix(fresh[[C]]$data$y),
+                                   tolerance = 1e-10, label = paste(lab, C, "y"))
+          }
+        }
+        # eval_lambda only solves to 1e-3 at finite epsilon
+        fresh$sinkhorn_opt(5000, 1e-10)
+        testthat::expect_equal(score, causalOT:::oop_loss_select(fresh)$item(),
+                               tolerance = if (is.finite(eps)) 1e-2 else 1e-8,
+                               label = lab)
+      }
+    }
+  }
+})
+
+testthat::test_that("eval_lambda does not rebuild costs of weight-only problems", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261234)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), adapt = "x")
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1)
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1, adapt = "weights")
+  a <- OTProblem(m1, m2)
+  b <- OTProblem(m3, m2)
+  key_a <- ls(a$.__enclos_env__$private$problems)
+  key_b <- ls(b$.__enclos_env__$private$problems)
+  ot <- a + b
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(Inf)
+  ot_a <- priv$ot_objects[[key_a]]
+  ot_b <- priv$ot_objects[[key_b]]
+  old_a <- list(ot_a$C_xy$data, ot_a$C_yx$data, ot_a$C_xx$data)
+  old_a_yy <- ot_a$C_yy$data
+  old_b <- list(ot_b$C_xy$data, ot_b$C_yx$data, ot_b$C_xx$data, ot_b$C_yy$data)
+
+  priv$eval_lambda(priv$parameters_get_set(clone = TRUE), priv$draw_boot_measure())
+  testthat::expect_identical(
+    list(ot_b$C_xy$data, ot_b$C_yx$data, ot_b$C_xx$data, ot_b$C_yy$data), old_b)
+  testthat::expect_false(identical(ot_a$C_xy$data, old_a[[1]]))
+  testthat::expect_false(identical(ot_a$C_yx$data, old_a[[2]]))
+  testthat::expect_false(identical(ot_a$C_xx$data, old_a[[3]]))
+  testthat::expect_identical(ot_a$C_yy$data, old_a_yy)
+})
