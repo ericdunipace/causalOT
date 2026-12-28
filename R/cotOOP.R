@@ -1400,12 +1400,7 @@ OTProblem_ <- R6::R6Class(
             } else {
               if (
                 length(prob_names) != 1L ||
-                  !identical(
-                    private$objective,
-                    rlang::expr(oop_loss_select(private$ot_objects[[
-                      !!prob_names[[1L]]
-                    ]]))
-                  )
+                  !private$single_sinkhorn_term()
               ) {
                 stop(
                   "Composite OT problems require explicit lambda.selection.data."
@@ -3245,7 +3240,9 @@ OTProblem_ <- R6::R6Class(
           res$loss <- if (inherits(self, "cotCCPTrain")) {
             result$loss
           } else {
-            result$divergence
+            # back to the scale of the objective
+            lt <- private$linear_terms()
+            lt$terms[[1L]]$coef * result$divergence + lt$const
           }
           res$polished <- TRUE
         }
@@ -3589,6 +3586,130 @@ OTProblem_ <- R6::R6Class(
         ))
       },
 
+      # split the objective into a weighted sum of terms plus a constant.
+      # Returns NULL if the objective is not linear in its terms
+      linear_terms = function(expr = private$objective) {
+        if (is.numeric(expr)) {
+          if (length(expr) != 1L || !is.finite(expr)) {
+            return(NULL)
+          }
+          return(list(terms = list(), const = as.numeric(expr)))
+        }
+        if (!is.call(expr) || !is.symbol(expr[[1L]])) {
+          return(NULL)
+        }
+        fun <- as.character(expr[[1L]])
+        args <- as.list(expr)[-1L]
+
+        # a term looks like oop_loss_select(private$ot_objects[["key"]])
+        kind <- switch(
+          fun,
+          oop_loss_select = "sinkhorn",
+          oop_penalty_select = "penalty",
+          NULL
+        )
+        if (!is.null(kind)) {
+          registry <- switch(
+            kind,
+            sinkhorn = quote(private$ot_objects),
+            penalty = quote(private$measure_penalties)
+          )
+          if (
+            length(args) != 1L ||
+              !rlang::is_call(args[[1L]], "[[", n = 2L) ||
+              !identical(args[[1L]][[2L]], registry) ||
+              !rlang::is_string(args[[1L]][[3L]])
+          ) {
+            return(NULL)
+          }
+          term <- list(kind = kind, key = args[[1L]][[3L]], coef = 1)
+          return(list(terms = list(term), const = 0))
+        }
+
+        if (
+          !(fun %in% c("(", "+", "-", "*", "/")) ||
+            !(length(args) %in% 1:2)
+        ) {
+          return(NULL)
+        }
+        lhs <- private$linear_terms(args[[1L]])
+        if (is.null(lhs)) {
+          return(NULL)
+        }
+
+        # apply f to the coefficients and the constant
+        rescale <- function(x, f) {
+          x$terms <- lapply(x$terms, function(term) {
+            term$coef <- f(term$coef)
+            term
+          })
+          x$terms <- Filter(function(term) term$coef != 0, x$terms)
+          x$const <- f(x$const)
+          x
+        }
+
+        if (length(args) == 1L) {
+          return(switch(
+            fun,
+            "(" = ,
+            "+" = lhs,
+            "-" = rescale(lhs, function(v) -v),
+            NULL
+          ))
+        }
+
+        rhs <- private$linear_terms(args[[2L]])
+        if (is.null(rhs)) {
+          return(NULL)
+        }
+        if (fun == "*") {
+          if (length(rhs$terms) == 0L) {
+            return(rescale(lhs, function(v) v * rhs$const))
+          }
+          if (length(lhs$terms) == 0L) {
+            return(rescale(rhs, function(v) lhs$const * v))
+          }
+          return(NULL)
+        }
+        if (fun == "/") {
+          if (length(rhs$terms) != 0L || rhs$const == 0) {
+            return(NULL)
+          }
+          return(rescale(lhs, function(v) v / rhs$const))
+        }
+        if (fun == "-") {
+          rhs <- rescale(rhs, function(v) -v)
+        }
+
+        # add the two sides, summing the coefficients of repeated terms
+        terms <- lhs$terms
+        for (term in rhs$terms) {
+          same <- vapply(
+            terms,
+            function(old) old$kind == term$kind && old$key == term$key,
+            logical(1L)
+          )
+          if (any(same)) {
+            i <- which(same)
+            terms[[i]]$coef <- terms[[i]]$coef + term$coef
+          } else {
+            terms <- c(terms, list(term))
+          }
+        }
+        terms <- Filter(function(term) term$coef != 0, terms)
+        list(terms = terms, const = lhs$const + rhs$const)
+      },
+
+      # TRUE when the objective is one Sinkhorn term with a positive
+      # coefficient, plus any constant
+      single_sinkhorn_term = function() {
+        lt <- private$linear_terms()
+        !is.null(lt) &&
+          length(lt$terms) == 1L &&
+          identical(lt$terms[[1L]]$kind, "sinkhorn") &&
+          lt$terms[[1L]]$coef > 0
+      },
+
       # the optimality test applies when the objective is a single debiased
       # Sinkhorn divergence in the weights of its first measure
       optimality_check_eligible = function() {
@@ -3600,13 +3721,10 @@ OTProblem_ <- R6::R6Class(
         }
         ot_name <- ls(private$ot_objects)[[1L]]
         ot <- private$ot_objects[[ot_name]]
-        single_term <- rlang::expr(
-          oop_loss_select(private$ot_objects[[!!ot_name]])
-        )
         if (
           !isTRUE(ot$debias) ||
             !is.finite(ot$epsilon) ||
-            !identical(private$objective, single_term)
+            !private$single_sinkhorn_term()
         ) {
           return(FALSE)
         }
@@ -3623,8 +3741,10 @@ OTProblem_ <- R6::R6Class(
         ot <- private$ot_objects[[ls(private$ot_objects)[[1L]]]]
         kkt_tol <- max(tol, 1e-6)
         torch::with_no_grad({
-          # refreshes the potentials at the current weights
-          divergence <- self$loss$detach()$to(device = "cpu")$item()
+          # refreshes the potentials at the current weights. Not self$loss:
+          # a scale or constant in the objective would change the relative gap
+          private$ot_update()
+          divergence <- oop_loss_select(ot)$detach()$to(device = "cpu")$item()
           fw_gap <- cot_ccp_kkt(ot)$fw_gap
         })
         private$phase1_cert <- list(fw_gap = fw_gap, divergence = divergence)
@@ -4359,7 +4479,15 @@ OTProblem_$set("private", "eval_lambda", function(wts, boot) {
   }
   # Not self$loss: its ot_update() puts the fitted weights back in place of
   # the bootstrapped candidate weights set above
-  dists <- eval(private$objective)$detach()$item()
+  # penalties count as 0, so candidates are scored on the divergence alone
+  mask <- new.env(parent = environment())
+  mask$oop_penalty_select <- function(...) 0
+  val <- eval(private$objective, mask)
+  dists <- if (inherits(val, "torch_tensor")) {
+    val$detach()$item()
+  } else {
+    as.numeric(val)
+  }
   return(dists)
 })
 

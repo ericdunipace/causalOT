@@ -308,9 +308,15 @@ test_that("composite objectives use one explicit pooled criterion", {
   x <- matrix(seq_len(8), ncol = 1); z <- rep(0:1, each = 4)
   a <- Measure(x[1:4, , drop = FALSE], adapt = "weights")
   b <- Measure(x[5:8, , drop = FALSE])
+  d <- Measure(x[5:8, , drop = FALSE] + 1)
   term <- OTProblem(a, b)
-  composite <- term + term
+  composite <- term + OTProblem(a, d)
   expect_error(composite$setup_arguments(epsilon = "auto"), "Composite")
+  # the same problem twice is one term, so its labels can be inferred
+  composite <- term + term
+  composite$setup_arguments(epsilon = "auto")
+  term$setup_arguments(epsilon = "auto")
+  expect_identical(composite$hyperparameters$epsilon, term$hyperparameters$epsilon)
   suppressWarnings(composite$setup_arguments(epsilon = c(1, 2),
     lambda.selection.data = list(x = x, z = z)))
   suppressWarnings(composite$solve(niter = 2))
