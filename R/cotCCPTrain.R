@@ -106,11 +106,12 @@ cotCCPTrain <- R6::R6Class(
     ccp_ts = "torch_jit",
 
     ccp_setup = function() {
+      elig <- super$solver_eligibility("mirror")
+      if (!isTRUE(elig)) {
+        stop("solver = 'ccp' can't run: ", elig, ".")
+      }
       if (length(private$ot_objects) != 1L) {
         stop("solver = 'ccp' currently supports exactly one OT problem.")
-      }
-      if (length(private$target_objects) != 0L) {
-        stop("solver = 'ccp' does not yet support balance constraints.")
       }
       if (
         length(private$hyper_list$epsilon) != 1L ||
@@ -120,14 +121,6 @@ cotCCPTrain <- R6::R6Class(
         stop("solver = 'ccp' requires a single finite positive lambda.")
       }
       ot_name <- ls(private$ot_objects)[[1L]]
-      ot <- private$ot_objects[[ot_name]]
-      if (!ot$debias) {
-        stop("solver = 'ccp' requires debias = TRUE.")
-      }
-      if (!ot$tensorized) {
-        stop("solver = 'ccp' currently requires tensorized costs.")
-      }
-
       problem <- private$problems[[ot_name]]
       adapt <- vapply(
         problem,

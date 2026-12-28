@@ -754,3 +754,234 @@ testthat::test_that("objective_kkt matches cot_ccp_kkt and sums over measures", 
   testthat::expect_equal(kkt$per_measure[[add_3]]$fw_gap, gap_3, tolerance = 1e-10)
   testthat::expect_equal(kkt$fw_gap, gap_1 + gap_3, tolerance = 1e-10)
 })
+
+testthat::test_that("solver_eligibility is TRUE for linear problems in the weights", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), adapt = "weights")
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1)
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1)
+  m4 <- Measure(x = matrix(stats::rnorm(18), 9, 2) * 2, adapt = "weights")
+
+  # one term
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+  testthat::expect_true(priv$solver_eligibility("mirror"))
+  testthat::expect_true(priv$solver_eligibility("certificate"))
+
+  # two terms sharing an adapted measure
+  ot <- OTProblem(m1, m2) + OTProblem(m1, m3)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+  testthat::expect_true(priv$solver_eligibility("mirror"))
+  testthat::expect_true(priv$solver_eligibility("certificate"))
+
+  # the gap check and the polish still need a single term
+  testthat::expect_false(priv$optimality_check_eligible())
+  testthat::expect_match(priv$polish_eligible(), "requires one debiased")
+
+  # two adapted measures
+  ot <- OTProblem(m1, m4)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+  testthat::expect_true(priv$solver_eligibility("mirror"))
+  testthat::expect_true(priv$solver_eligibility("certificate"))
+  testthat::expect_false(priv$optimality_check_eligible())
+
+  # a term with nothing adapted is a constant
+  ot <- 2 * OTProblem(m1, m2) + OTProblem(m2, m3) + 1
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_true(priv$solver_eligibility("mirror"))
+  testthat::expect_true(priv$solver_eligibility("certificate"))
+
+  # COT solver names are not known here
+  testthat::expect_error(priv$solver_eligibility("fixed_point"))
+  testthat::expect_error(priv$solver_eligibility("polish"))
+})
+
+testthat::test_that("solver_eligibility says which shape blocks a solver", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), adapt = "weights")
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1)
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1)
+  a <- OTProblem(m1, m2)
+  b <- OTProblem(m1, m3)
+
+  # nonlinear
+  ot <- a * b
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"),
+                         "mirror requires a linear objective; found `OT\\(.*\\) \\* OT\\(.*`")
+  testthat::expect_match(priv$solver_eligibility("certificate"),
+                         "certificate requires a linear objective")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  ot <- 1 / a
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "found `1/OT\\(")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "linear objective")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # negative coefficients
+  ot <- -a
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "non-positive coefficients; found -1$")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "non-positive coefficients")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # with two terms the reason names the one that blocks
+  key_b <- ls(b$.__enclos_env__$private$problems)
+  ot <- a - b
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "non-positive coefficients")
+  testthat::expect_match(priv$solver_eligibility("mirror"), key_b, fixed = TRUE)
+  testthat::expect_match(priv$solver_eligibility("certificate"), "non-positive coefficients")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # the terms cancel
+  ot <- a - a
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "at least one term")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "at least one term")
+
+  # a term that isn't a Sinkhorn term
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  priv$objective <- rlang::expr(
+    !!priv$objective + oop_penalty_select(private$measure_penalties[["pen1"]])
+  )
+  testthat::expect_match(priv$solver_eligibility("mirror"), "penalty term pen1")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "penalty term pen1")
+})
+
+testthat::test_that("solver_eligibility says which measure blocks a solver", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  x1 <- matrix(stats::rnorm(20), 10, 2)
+  x2 <- matrix(stats::rnorm(24), 12, 2) + 1
+  m1 <- Measure(x = x1, adapt = "weights")
+  m2 <- Measure(x = x2)
+
+  # adapted supports
+  m3 <- Measure(x = x1, adapt = "x")
+  ot <- OTProblem(m3, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"),
+                         'requires adapt = "weights".*found adapt = "x"')
+  testthat::expect_match(priv$solver_eligibility("certificate"), 'found adapt = "x"')
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # nothing adapted
+  m4 <- Measure(x = x1)
+  ot <- OTProblem(m4, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "no measure is adapted")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "no measure is adapted")
+
+  # same adapted measure on both sides
+  ot <- OTProblem(m1, m1)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"),
+                         "same adapted measure on both sides")
+  testthat::expect_match(priv$solver_eligibility("certificate"),
+                         "same adapted measure on both sides")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # balance constraints
+  m5 <- Measure(x = x1, adapt = "weights", balance.functions = x1,
+                target.values = colMeans(x2))
+  ot <- OTProblem(m5, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "balance constraints")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "balance constraints")
+  testthat::expect_match(priv$polish_eligible(), "balance constraints")
+  testthat::expect_false(priv$optimality_check_eligible())
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+})
+
+testthat::test_that("solver_eligibility says which option blocks a solver", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), adapt = "weights")
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1)
+
+  # before the OT objects exist
+  ot <- OTProblem(m1, m2)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "setup_arguments")
+
+  # not debiased
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = FALSE)
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "debias = TRUE")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "debias = TRUE")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # infinite and zero epsilon
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(Inf)
+  testthat::expect_match(priv$solver_eligibility("mirror"), "finite positive epsilon; found Inf")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "finite positive epsilon; found Inf")
+  testthat::expect_false(priv$optimality_check_eligible())
+  priv$set_epsilon(0)
+  testthat::expect_match(priv$solver_eligibility("mirror"), "finite positive epsilon; found 0")
+  testthat::expect_match(priv$solver_eligibility("certificate"), "finite positive epsilon; found 0")
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+
+  # online costs only block the mirror
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, cost.online = "online")
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_match(priv$solver_eligibility("mirror"), "tensorized costs")
+  testthat::expect_true(priv$solver_eligibility("certificate"))
+  testthat::expect_true(priv$solver_eligibility("lbfgs"))
+  testthat::expect_true(priv$solver_eligibility("frankwolfe"))
+  testthat::expect_true(priv$optimality_check_eligible())
+  testthat::expect_true(priv$polish_eligible())
+})
+
+testthat::test_that("the mirror solver stops with the eligibility reason", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  x <- matrix(stats::rnorm(20), 10, 2)
+  y <- matrix(stats::rnorm(24), 12, 2) + 1
+  opt <- cotOptions(lambda = 1, solver = "mirror", cost.online = "online", niter = 2L)
+  cot <- causalOT:::COT$new(source = x, target = y, options = opt)
+  testthat::expect_error(cot$solve(), "solver = 'ccp'.*requires tensorized costs")
+})

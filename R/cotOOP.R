@@ -3043,15 +3043,16 @@ OTProblem_ <- R6::R6Class(
         ) {
           return("dual solvers are outside gap convergence scope")
         }
+        eligible <- private$solver_eligibility("certificate")
+        if (!isTRUE(eligible)) {
+          return(eligible)
+        }
         if (!private$optimality_check_eligible()) {
           return(
             "requires one debiased primal source-weight problem without balance constraints"
           )
         }
         ot <- private$ot_objects[[ls(private$ot_objects)[[1L]]]]
-        if (!is.finite(ot$epsilon) || ot$epsilon <= 0) {
-          return("requires a finite positive lambda")
-        }
         # if (ot$n > cot_polish_ctl$max_free) {
         #   return(sprintf(
         #     "source sample larger than %d points",
@@ -3728,6 +3729,132 @@ OTProblem_ <- R6::R6Class(
           lt$terms[[1L]]$coef > 0
       },
 
+      # TRUE when an OT-layer solver can run on this problem, or a string saying
+      # what blocks it. Uses the current epsilon of the OT objects. The COT
+      # solvers add their own checks on top
+      solver_eligibility = function(
+        solver = c("lbfgs", "frankwolfe", "mirror", "certificate")
+      ) {
+        solver <- match.arg(solver)
+        # the autograd solvers only need a value
+        if (solver %in% c("lbfgs", "frankwolfe")) {
+          return(TRUE)
+        }
+
+        if (length(private$target_objects) != 0L) {
+          return(paste(solver, "does not support balance constraints"))
+        }
+
+        # shape of the objective
+        lt <- private$linear_terms()
+        if (is.null(lt)) {
+          obj <- paste(deparse(private$objective), collapse = " ")
+          obj <- gsub(
+            'oop_loss_select\\(private\\$ot_objects\\[\\["([^"]*)"\\]\\]\\)',
+            "OT(\\1)",
+            gsub(" +", " ", obj)
+          )
+          if (nchar(obj) > 120L) {
+            obj <- paste0(substr(obj, 1L, 117L), "...")
+          }
+          return(sprintf(
+            "%s requires a linear objective; found `%s`",
+            solver,
+            obj
+          ))
+        }
+        if (length(lt$terms) == 0L) {
+          return(paste(solver, "requires an objective with at least one term"))
+        }
+
+        # name the term only when there is more than one
+        term_label <- function(term) {
+          if (length(lt$terms) == 1L) {
+            return("")
+          }
+          sprintf(" (%s term %s)", term$kind, term$key)
+        }
+        for (term in lt$terms) {
+          if (term$coef <= 0) {
+            return(sprintf(
+              "%s does not support non-positive coefficients; found %s%s",
+              solver,
+              format(term$coef),
+              term_label(term)
+            ))
+          }
+        }
+
+        # adapted measures
+        addresses <- private$measure_keys(private$measures)
+        adapt <- vapply(
+          addresses,
+          function(add) private$measures[[add]]$adapt,
+          character(1L)
+        )
+        adapted <- addresses[adapt != "none"]
+        if (length(adapted) == 0L) {
+          return(sprintf(
+            "%s requires a measure with adapt = \"weights\"; no measure is adapted",
+            solver
+          ))
+        }
+        other <- setdiff(adapt, c("none", "weights"))
+        if (length(other) != 0L) {
+          return(sprintf(
+            "%s requires adapt = \"weights\" for every adapted measure; found adapt = \"%s\"",
+            solver,
+            other[[1L]]
+          ))
+        }
+
+        # what each term can provide
+        for (term in lt$terms) {
+          if (term$kind != "sinkhorn") {
+            return(sprintf(
+              "%s does not support %s term %s",
+              solver,
+              term$kind,
+              term$key
+            ))
+          }
+          adds <- private$problems[[term$key]]
+          ot <- private$ot_objects[[term$key]]
+          if (!any(adds %in% adapted)) {
+            next # constant term
+          }
+          if (identical(adds[[1L]], adds[[2L]])) {
+            return(paste0(
+              solver,
+              " does not support the same adapted measure on both sides",
+              term_label(term)
+            ))
+          }
+          if (is.null(ot)) {
+            return(paste(solver, "requires setup_arguments() to be run first"))
+          }
+          if (!isTRUE(ot$debias)) {
+            return(paste(solver, "requires a debiased problem (debias = TRUE)"))
+          }
+          if (!is.finite(ot$epsilon) || ot$epsilon <= 0) {
+            return(sprintf(
+              "%s requires a finite positive epsilon; found %s",
+              solver,
+              format(ot$epsilon)
+            ))
+          }
+          # the certificate also runs on online costs
+          if (solver == "mirror" && !isTRUE(ot$tensorized)) {
+            return(paste0(
+              solver,
+              " requires tensorized costs",
+              term_label(term)
+            ))
+          }
+        }
+        TRUE
+      },
+
       # value of one Sinkhorn term, and its gradient in the weights of each
       # measure in `adapted` (a list named by measure address)
       sinkhorn_term_eval = function(key, adapted, niter, tol) {
@@ -3860,20 +3987,13 @@ OTProblem_ <- R6::R6Class(
       # Sinkhorn divergence in the weights of its first measure
       optimality_check_eligible = function() {
         if (
-          length(private$ot_objects) != 1L ||
-            length(private$target_objects) != 0L
-        ) {
-          return(FALSE)
-        }
-        ot_name <- ls(private$ot_objects)[[1L]]
-        ot <- private$ot_objects[[ot_name]]
-        if (
-          !isTRUE(ot$debias) ||
-            !is.finite(ot$epsilon) ||
+          !isTRUE(private$solver_eligibility("certificate")) ||
+            length(private$ot_objects) != 1L ||
             !private$single_sinkhorn_term()
         ) {
           return(FALSE)
         }
+        ot_name <- ls(private$ot_objects)[[1L]]
         adapt <- vapply(
           private$problems[[ot_name]],
           function(add) private$measures[[add]]$adapt,
