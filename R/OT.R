@@ -188,6 +188,7 @@ OT <- R6::R6Class(
         private$pot <- list()
         private$pot_eps <- NULL
         private$g_yy_key <- NULL
+        private$f_xx_key <- NULL
         return(invisible(self))
       }
       if (all(is.character(names(value)))) {
@@ -235,6 +236,7 @@ OT <- R6::R6Class(
       private$pot <- pot
       private$pot_eps <- as.numeric(self$epsilon)
       private$g_yy_key <- NULL
+      private$f_xx_key <- NULL
       return(invisible(self))
     },
     a = function(value) {
@@ -295,6 +297,7 @@ OT <- R6::R6Class(
     pot = "list",
     pot_eps = NULL, # epsilon at which the stored potentials were computed
     g_yy_key = NULL, # inputs of the stored g_yy, see g_yy_current
+    f_xx_key = NULL, # inputs of the stored f_xx, see f_xx_current
     is_tensorized = function(tensorized, x, y) {
       if (tensorized == "auto") {
         n <- nrow(x)
@@ -595,6 +598,96 @@ OT$set("public", "sinkhorn_ccp_eval", function(niter = 1e3, tol = 1e-7) {
     f_xx = f_xx,
     direction = f_xx - fg_list$f_xy
   )
+})
+
+# same as g_yy_inputs and g_yy_current, for f_xx. Only value_grad sets this key
+OT$set("private", "f_xx_inputs", function(tol) {
+  if (cost_requires_grad(self$C_xx) || private$a_$requires_grad) {
+    return(NULL)
+  }
+  list(
+    a = private$a_$detach()$clone(),
+    C = self$C_xx$data,
+    eps = as.numeric(self$epsilon),
+    tol = tol
+  )
+})
+OT$set("private", "f_xx_current", function(tol) {
+  key <- private$f_xx_key
+  if (is.null(key) || !sinkhorn_usable(private$pot$f_xx)) {
+    return(FALSE)
+  }
+  if (cost_requires_grad(self$C_xx) || private$a_$requires_grad) {
+    return(FALSE)
+  }
+  key$tol <= tol &&
+    identical(key$C, self$C_xx$data) &&
+    identical(key$eps, as.numeric(self$epsilon)) &&
+    torch::torch_equal(key$a, private$a_$detach())
+})
+
+# TRUE when value_grad can run: the gradient in the weights comes from the
+# debiased potentials on tensorized costs
+OT$set("public", "has_value_grad", function() {
+  isTRUE(self$debias) &&
+    is.finite(self$epsilon) &&
+    self$epsilon > 0 &&
+    isTRUE(self$tensorized)
+})
+
+# Debiased Sinkhorn divergence and its gradient in the weights (not the log
+# weights) of the requested sides: f_xy - f_xx for a and g_yx - g_yy for b
+OT$set("public", "value_grad", function(side = "a", niter = 1e3, tol = 1e-7) {
+  side <- unique(match.arg(side, c("a", "b"), several.ok = TRUE))
+  if (!self$has_value_grad()) {
+    stop(
+      "value_grad requires debias = TRUE, a finite epsilon > 0, and tensorized costs."
+    )
+  }
+  torch::with_no_grad({
+    fg_list <- private$sinkhorn_loop(niter, tol)
+
+    # the self potential of a side that isn't changing is reused, and keeps the
+    # tolerance it was solved at
+    f_xx_tol <- g_yy_tol <- tol
+    if ("a" %in% side || !private$f_xx_current(tol)) {
+      f_xx <- private$sinkhorn_self_loop("x", niter, tol)
+    } else {
+      f_xx <- private$pot$f_xx
+      f_xx_tol <- private$f_xx_key$tol
+    }
+    if ("b" %in% side || !private$g_yy_current(tol)) {
+      g_yy <- private$sinkhorn_self_loop("y", niter, tol)
+    } else {
+      g_yy <- private$pot$g_yy
+      g_yy_tol <- private$g_yy_key$tol
+    }
+
+    # setting the potentials clears the keys
+    self$potentials <- list(
+      f_xy = fg_list$f_xy,
+      g_yx = fg_list$g_yx,
+      f_xx = f_xx,
+      g_yy = g_yy
+    )
+    private$f_xx_key <- private$f_xx_inputs(f_xx_tol)
+    private$g_yy_key <- private$g_yy_inputs(g_yy_tol)
+
+    value <- self$a$dot(fg_list$f_xy) +
+      self$b$dot(fg_list$g_yx) -
+      self$a$dot(f_xx) -
+      self$b$dot(g_yy)
+    grad <- list()
+    if ("a" %in% side) {
+      grad$a <- fg_list$f_xy - f_xx
+    }
+    if ("b" %in% side) {
+      grad$b <- fg_list$g_yx - g_yy
+    }
+  })
+  private$sinkhorn_flags()
+
+  list(value = value, grad = grad, potentials = self$potentials)
 })
 
 

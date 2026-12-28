@@ -898,6 +898,24 @@ oop_loss_select <- function(ot) {
   }
 }
 
+# Frank-Wolfe gap and KKT residuals for weights w with gradient g. At an optimum
+# g is constant on the support of w and no smaller anywhere else
+weight_kkt <- function(w, g, support.tol = 1e-10) {
+  active <- as.logical((w > support.tol)$to(device = "cpu"))
+  kappa <- if (any(active)) {
+    (w[active]$dot(g[active]) / w[active]$sum())$item()
+  } else {
+    NA_real_
+  }
+  kkt_dev <- if (any(active)) {
+    (g[active] - kappa)$abs()$max()$item()
+  } else {
+    NA_real_
+  }
+  fw_gap <- (w$dot(g) - g$min())$item()
+  list(kkt_constant = kappa, kkt_max_deviation = kkt_dev, fw_gap = fw_gap)
+}
+
 #' OTProblem
 #'
 #' An R6 class for creating optimal transport problems with two `Measure` objects.
@@ -3708,6 +3726,134 @@ OTProblem_ <- R6::R6Class(
           length(lt$terms) == 1L &&
           identical(lt$terms[[1L]]$kind, "sinkhorn") &&
           lt$terms[[1L]]$coef > 0
+      },
+
+      # value of one Sinkhorn term, and its gradient in the weights of each
+      # measure in `adapted` (a list named by measure address)
+      sinkhorn_term_eval = function(key, adapted, niter, tol) {
+        ot <- private$ot_objects[[key]]
+        adds <- private$problems[[key]] # sides a and b
+        is_adapted <- adds %in% adapted
+        if (all(is_adapted) && identical(adds[[1L]], adds[[2L]])) {
+          stop(
+            "An OTProblem with the same adapted measure on both sides has no oracle gradient. Use an autograd solver."
+          )
+        }
+
+        # constant term
+        if (!any(is_adapted)) {
+          eps <- as.numeric(ot$epsilon)
+          if (
+            is.finite(eps) &&
+              eps > 0 &&
+              !identical(ot$.__enclos_env__$private$pot_eps, eps)
+          ) {
+            ot$sinkhorn_opt(niter = niter, tol = tol)
+          }
+          return(list(value = oop_loss_select(ot)$detach(), grad = list()))
+        }
+
+        # evaluate at the current weights of the measures
+        if (is_adapted[[1L]]) {
+          ot$a <- private$measures[[adds[[1L]]]]$weights$detach()
+        }
+        if (is_adapted[[2L]]) {
+          ot$b <- private$measures[[adds[[2L]]]]$weights$detach()
+        }
+        side <- c("a", "b")[is_adapted]
+        ev <- ot$value_grad(side = side, niter = niter, tol = tol)
+        list(
+          value = ev$value,
+          grad = stats::setNames(ev$grad[side], adds[is_adapted])
+        )
+      },
+
+      # value of a linear objective and its gradient in the weights (not the log
+      # weights) of each adapted measure, without autograd.
+      # hess is a placeholder for the polish and isn't used yet
+      objective_eval = function(
+        niter = private$ot_niter,
+        tol = private$ot_tol,
+        hess = NULL
+      ) {
+        lt <- private$linear_terms()
+        if (is.null(lt)) {
+          stop(
+            "objective_eval requires a linear objective: a weighted sum of OTProblems plus a constant."
+          )
+        }
+        kinds <- vapply(lt$terms, function(term) term$kind, character(1L))
+        if (any(kinds != "sinkhorn")) {
+          stop("objective_eval only supports Sinkhorn terms.")
+        }
+        addresses <- private$measure_keys(private$measures)
+        adapt <- vapply(
+          addresses,
+          function(add) private$measures[[add]]$adapt,
+          character(1L)
+        )
+        if (!all(adapt %in% c("none", "weights"))) {
+          stop(
+            "objective_eval requires every adapted measure to have adapt = 'weights'."
+          )
+        }
+        adapted <- addresses[adapt == "weights"]
+
+        grad <- rlang::env()
+        class(grad) <- c("weightEnv", class(grad))
+
+        torch::with_no_grad({
+          evals <- lapply(lt$terms, function(term) {
+            private$sinkhorn_term_eval(term$key, adapted, niter, tol)
+          })
+
+          if (
+            length(evals) == 1L && lt$terms[[1L]]$coef == 1 && lt$const == 0
+          ) {
+            # a single plain term is returned as is
+            value <- evals[[1L]]$value
+            for (m in names(evals[[1L]]$grad)) {
+              grad[[m]] <- evals[[1L]]$grad[[m]]
+            }
+          } else {
+            # numbers go on the right: torch rounds left ones to float32
+            value <- torch::torch_zeros(
+              1L,
+              dtype = self$dtype,
+              device = self$device
+            )$squeeze()
+            for (k in seq_along(evals)) {
+              coef <- lt$terms[[k]]$coef
+              value <- value + evals[[k]]$value * coef
+              for (m in names(evals[[k]]$grad)) {
+                g <- evals[[k]]$grad[[m]] * coef
+                grad[[m]] <- if (is.null(grad[[m]])) g else grad[[m]] + g
+              }
+            }
+            value <- value + lt$const
+          }
+        })
+
+        list(value = value, grad = grad, hess = NULL)
+      },
+
+      # Frank-Wolfe gap of the objective, summed over the adapted measures.
+      # eval is the output of objective_eval at the current weights
+      objective_kkt = function(eval = NULL, support.tol = 1e-10) {
+        if (is.null(eval)) {
+          eval <- private$objective_eval()
+        }
+        addresses <- private$measure_keys(eval$grad)
+        per_measure <- lapply(addresses, function(m) {
+          weight_kkt(
+            private$measures[[m]]$weights$detach(),
+            eval$grad[[m]]$detach(),
+            support.tol = support.tol
+          )
+        })
+        names(per_measure) <- addresses
+        gaps <- vapply(per_measure, function(kkt) kkt$fw_gap, numeric(1L))
+        list(fw_gap = sum(gaps), per_measure = per_measure, value = eval$value)
       },
 
       # the optimality test applies when the objective is a single debiased

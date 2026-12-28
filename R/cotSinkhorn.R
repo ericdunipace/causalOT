@@ -84,21 +84,11 @@ cot_ccp_kkt <- function(ot, support.tol = 1e-10) {
   if (is.null(pot) || length(pot) == 0) {
     stop("Must run Sinkhorn optimization first.")
   }
-  w <- ot$a$detach()
-  kkt <- (pot$f_xy - pot$f_xx)$detach()
-  active <- as.logical((w > support.tol)$to(device = "cpu"))
-  kappa <- if (any(active)) {
-    (w[active]$dot(kkt[active]) / w[active]$sum())$item()
-  } else {
-    NA_real_
-  }
-  kkt_dev <- if (any(active)) {
-    (kkt[active] - kappa)$abs()$max()$item()
-  } else {
-    NA_real_
-  }
-  fw_gap <- (w$dot(kkt) - kkt$min())$item()
-  list(kkt_constant = kappa, kkt_max_deviation = kkt_dev, fw_gap = fw_gap)
+  weight_kkt(
+    ot$a$detach(),
+    (pot$f_xy - pot$f_xx)$detach(),
+    support.tol = support.tol
+  )
 }
 
 cot_ccp_diagnostics <- function(ot, support.tol = 1e-10) {

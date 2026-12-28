@@ -309,3 +309,448 @@ testthat::test_that("a scale and a constant do not change the gap check", {
   testthat::expect_equal(as.numeric(unlist(priv$final_loss)),
                          as.numeric(ot$loss), tolerance = 1e-8)
 })
+
+testthat::test_that("value_grad gives the divergence and its gradient on each side", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  n <- 10
+  m <- 12
+  x <- matrix(stats::rnorm(n * 2), n, 2)
+  y <- matrix(stats::rnorm(m * 2), m, 2) + 1
+  a <- stats::rexp(n)
+  a <- a / sum(a)
+  b <- stats::rexp(m)
+  b <- b / sum(b)
+  ot <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = 1,
+                          debias = TRUE, tensorized = "tensorized",
+                          dtype = torch::torch_float64())
+  priv <- ot$.__enclos_env__$private
+  testthat::expect_true(ot$has_value_grad())
+
+  # default is the source side
+  ev <- ot$value_grad(niter = 5000, tol = 1e-12)
+  testthat::expect_named(ev, c("value", "grad", "potentials"))
+  testthat::expect_named(ev$grad, "a")
+  testthat::expect_named(ev$potentials, c("f_xy", "g_yx", "f_xx", "g_yy"))
+  testthat::expect_equal(ev$value$item(), causalOT:::sinkhorn_dist(ot)$item(),
+                         tolerance = 1e-12)
+  testthat::expect_true(ot$sinkhorn_converged)
+
+  ev <- ot$value_grad(side = "b", niter = 5000, tol = 1e-12)
+  testthat::expect_named(ev$grad, "b")
+  ev <- ot$value_grad(side = c("a", "b", "a"), niter = 5000, tol = 1e-12)
+  testthat::expect_named(ev$grad, c("a", "b"))
+  testthat::expect_error(ot$value_grad(side = "z"))
+
+  # against finite differences along directions that keep the total mass
+  h <- 1e-5
+  da <- stats::rnorm(n) * a
+  da <- da - a * sum(da)
+  db <- stats::rnorm(m) * b
+  db <- db - b * sum(db)
+  ot$a <- a + h * da
+  up <- ot$value_grad("a", niter = 5000, tol = 1e-12)$value$item()
+  ot$a <- a - h * da
+  down <- ot$value_grad("a", niter = 5000, tol = 1e-12)$value$item()
+  ot$a <- a
+  testthat::expect_equal(sum(as.numeric(ev$grad$a) * da), (up - down) / (2 * h),
+                         tolerance = 1e-6)
+  ot$b <- b + h * db
+  up <- ot$value_grad("b", niter = 5000, tol = 1e-12)$value$item()
+  ot$b <- b - h * db
+  down <- ot$value_grad("b", niter = 5000, tol = 1e-12)$value$item()
+  ot$b <- b
+  testthat::expect_equal(sum(as.numeric(ev$grad$b) * db), (up - down) / (2 * h),
+                         tolerance = 1e-6)
+})
+
+testthat::test_that("value_grad reuses the self potential of a fixed side only", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  n <- 10
+  m <- 12
+  x <- matrix(stats::rnorm(n * 2), n, 2)
+  y <- matrix(stats::rnorm(m * 2), m, 2) + 1
+  a <- stats::rexp(n)
+  a <- a / sum(a)
+  b <- stats::rexp(m)
+  b <- b / sum(b)
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 1, debias = TRUE,
+                          tensorized = "tensorized",
+                          dtype = torch::torch_float64())
+  fresh <- causalOT:::OT$new(x = x, y = y, a = a, b = b, epsilon = 1,
+                             debias = TRUE, tensorized = "tensorized",
+                             dtype = torch::torch_float64())
+  truth <- fresh$value_grad(c("a", "b"), niter = 5000, tol = 1e-12)
+
+  # b is fixed, so g_yy is the same tensor
+  ev <- ot$value_grad("a", niter = 5000, tol = 1e-12)
+  ot$a <- a
+  ev2 <- ot$value_grad("a", niter = 5000, tol = 1e-12)
+  testthat::expect_identical(ev2$potentials$g_yy, ev$potentials$g_yy)
+
+  # b changed, so g_yy is solved again even when only a is asked for
+  ot$b <- b
+  ev <- ot$value_grad("a", niter = 5000, tol = 1e-12)
+  testthat::expect_equal(ev$value$item(), truth$value$item(), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$potentials$g_yy),
+                         as.numeric(truth$potentials$g_yy), tolerance = 1e-10)
+
+  # same for f_xx
+  ot$a <- rep(1 / n, n)
+  ev <- ot$value_grad("b", niter = 5000, tol = 1e-12)
+  ev2 <- ot$value_grad("b", niter = 5000, tol = 1e-12)
+  testthat::expect_identical(ev2$potentials$f_xx, ev$potentials$f_xx)
+  ot$a <- a
+  ev <- ot$value_grad("b", niter = 5000, tol = 1e-12)
+  testthat::expect_equal(ev$value$item(), truth$value$item(), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$potentials$f_xx),
+                         as.numeric(truth$potentials$f_xx), tolerance = 1e-10)
+
+  # and when epsilon changes
+  ot$epsilon <- 0.5
+  fresh$epsilon <- 0.5
+  ev <- ot$value_grad("b", niter = 5000, tol = 1e-12)
+  truth <- fresh$value_grad(c("a", "b"), niter = 5000, tol = 1e-12)
+  testthat::expect_equal(ev$value$item(), truth$value$item(), tolerance = 1e-10)
+})
+
+testthat::test_that("value_grad needs debiased, tensorized costs and a finite epsilon", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  x <- matrix(stats::rnorm(20), 10, 2)
+  y <- matrix(stats::rnorm(24), 12, 2) + 1
+
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 1, debias = FALSE,
+                          tensorized = "tensorized")
+  testthat::expect_false(ot$has_value_grad())
+  testthat::expect_error(ot$value_grad("a"), "requires debias = TRUE")
+
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 1, debias = TRUE,
+                          tensorized = "online")
+  testthat::expect_false(ot$has_value_grad())
+  testthat::expect_error(ot$value_grad("a"), "tensorized costs")
+
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = Inf, debias = TRUE,
+                          tensorized = "tensorized")
+  testthat::expect_false(ot$has_value_grad())
+  testthat::expect_error(ot$value_grad("a"), "finite epsilon")
+
+  ot <- causalOT:::OT$new(x = x, y = y, epsilon = 0, debias = TRUE,
+                          tensorized = "tensorized")
+  testthat::expect_false(ot$has_value_grad())
+  testthat::expect_error(ot$value_grad("a"), "finite epsilon")
+})
+
+testthat::test_that("objective_eval matches autograd with the source adapted", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w <- stats::rexp(10)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), weights = w / sum(w),
+                adapt = "weights", dtype = torch::torch_float64())
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1,
+                dtype = torch::torch_float64())
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  # setup leaves a placeholder epsilon until solve
+  priv$set_epsilon(1)
+  add_1 <- rlang::obj_address(m1)
+
+  ev <- priv$objective_eval()
+  testthat::expect_named(ev, c("value", "grad", "hess"))
+  testthat::expect_null(ev$hess)
+  testthat::expect_s3_class(ev$grad, "weightEnv")
+  testthat::expect_identical(ls(ev$grad), add_1)
+
+  loss <- ot$loss
+  g <- torch::autograd_grad(loss, priv$weights[[add_1]])[[1]]
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g),
+                         tolerance = 1e-10)
+
+  # one plain term gives back the tensors of value_grad
+  ev <- priv$objective_eval()
+  ot_obj <- priv$ot_objects[[ls(priv$ot_objects)]]
+  pot <- ot_obj$potentials
+  testthat::expect_identical(as.numeric(ev$grad[[add_1]]),
+                             as.numeric(pot$f_xy - pot$f_xx))
+
+  # follows the weights of the measure
+  w <- stats::rexp(10)
+  m1$weights <- torch::torch_tensor(w / sum(w), dtype = torch::torch_float64())$clone()
+  ev <- priv$objective_eval()
+  loss <- ot$loss
+  g <- torch::autograd_grad(loss, priv$weights[[add_1]])[[1]]
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g),
+                         tolerance = 1e-10)
+})
+
+testthat::test_that("objective_eval matches autograd with the target adapted", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w <- stats::rexp(12)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2),
+                dtype = torch::torch_float64())
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1, weights = w / sum(w),
+                adapt = "weights", dtype = torch::torch_float64())
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  add_2 <- rlang::obj_address(m2)
+
+  ev <- priv$objective_eval()
+  testthat::expect_identical(ls(ev$grad), add_2)
+  loss <- ot$loss
+  g <- torch::autograd_grad(loss, priv$weights[[add_2]])[[1]]
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_2]]), as.numeric(g),
+                         tolerance = 1e-10)
+})
+
+testthat::test_that("objective_eval matches autograd for two terms sharing a measure", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w <- stats::rexp(10)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), weights = w / sum(w),
+                adapt = "weights", dtype = torch::torch_float64())
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1,
+                dtype = torch::torch_float64())
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1,
+                dtype = torch::torch_float64())
+  add_1 <- rlang::obj_address(m1)
+
+  ot <- 2 * OTProblem(m1, m2) + 0.5 * OTProblem(m1, m3) + 3
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  testthat::expect_identical(ls(ev$grad), add_1)
+  loss <- ot$loss
+  g <- torch::autograd_grad(loss, priv$weights[[add_1]])[[1]]
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g),
+                         tolerance = 1e-10)
+  # torch gives a float32 loss when a number is on the left, so check the value
+  # against the sum of the terms too
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-6)
+  ot_a <- priv$ot_objects[[ls(OTProblem(m1, m2)$.__enclos_env__$private$problems)]]
+  ot_b <- priv$ot_objects[[ls(OTProblem(m1, m3)$.__enclos_env__$private$problems)]]
+  s_a <- as.numeric(causalOT:::oop_loss_select(ot_a))
+  s_b <- as.numeric(causalOT:::oop_loss_select(ot_b))
+  testthat::expect_equal(as.numeric(ev$value), 2 * s_a + 0.5 * s_b + 3,
+                         tolerance = 1e-10)
+
+  # coefficients that float32 can't hold
+  ot <- 0.3 * OTProblem(m1, m2) - 0.1 * OTProblem(m1, m3) + 0.7
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  ot_a <- priv$ot_objects[[ls(OTProblem(m1, m2)$.__enclos_env__$private$problems)]]
+  ot_b <- priv$ot_objects[[ls(OTProblem(m1, m3)$.__enclos_env__$private$problems)]]
+  ev_a <- ot_a$value_grad("a", niter = 5000, tol = 1e-12)
+  ev_b <- ot_b$value_grad("a", niter = 5000, tol = 1e-12)
+  testthat::expect_equal(as.numeric(ev$value),
+                         0.3 * as.numeric(ev_a$value) -
+                           0.1 * as.numeric(ev_b$value) + 0.7,
+                         tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]),
+                         0.3 * as.numeric(ev_a$grad$a) -
+                           0.1 * as.numeric(ev_b$grad$a),
+                         tolerance = 1e-10)
+})
+
+testthat::test_that("objective_eval matches autograd with two adapted measures", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w1 <- stats::rexp(10)
+  w2 <- stats::rexp(12)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), weights = w1 / sum(w1),
+                adapt = "weights", dtype = torch::torch_float64())
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1, weights = w2 / sum(w2),
+                adapt = "weights", dtype = torch::torch_float64())
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1,
+                dtype = torch::torch_float64())
+  add_1 <- rlang::obj_address(m1)
+  add_2 <- rlang::obj_address(m2)
+
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  testthat::expect_setequal(ls(ev$grad), c(add_1, add_2))
+  loss <- ot$loss
+  g <- torch::autograd_grad(
+    loss, list(priv$weights[[add_1]], priv$weights[[add_2]])
+  )
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g[[1]]),
+                         tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_2]]), as.numeric(g[[2]]),
+                         tolerance = 1e-10)
+
+  # m2 is the target of the first term and the source of the second
+  ot <- OTProblem(m1, m2) + OTProblem(m2, m3)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  testthat::expect_setequal(ls(ev$grad), c(add_1, add_2))
+  loss <- ot$loss
+  g <- torch::autograd_grad(
+    loss, list(priv$weights[[add_1]], priv$weights[[add_2]])
+  )
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g[[1]]),
+                         tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_2]]), as.numeric(g[[2]]),
+                         tolerance = 1e-10)
+})
+
+testthat::test_that("objective_eval adds the value of a term with nothing adapted", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w <- stats::rexp(10)
+  m1 <- Measure(x = matrix(stats::rnorm(20), 10, 2), weights = w / sum(w),
+                adapt = "weights", dtype = torch::torch_float64())
+  m2 <- Measure(x = matrix(stats::rnorm(24), 12, 2) + 1,
+                dtype = torch::torch_float64())
+  m3 <- Measure(x = matrix(stats::rnorm(16), 8, 2) - 1,
+                dtype = torch::torch_float64())
+  add_1 <- rlang::obj_address(m1)
+
+  ot <- OTProblem(m1, m2) + OTProblem(m2, m3) * 2
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  testthat::expect_identical(ls(ev$grad), add_1)
+  loss <- ot$loss
+  g <- torch::autograd_grad(loss, priv$weights[[add_1]])[[1]]
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(loss), tolerance = 1e-10)
+  testthat::expect_equal(as.numeric(ev$grad[[add_1]]), as.numeric(g),
+                         tolerance = 1e-10)
+
+  # the constant term follows epsilon
+  priv$set_epsilon(0.5)
+  ev <- priv$objective_eval()
+  priv$ot_update(only_params = FALSE)
+  testthat::expect_equal(as.numeric(ev$value), as.numeric(ot$loss),
+                         tolerance = 1e-10)
+
+  # no terms left
+  ot <- 0 * OTProblem(m1, m2) + 3
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  ev <- ot$.__enclos_env__$private$objective_eval()
+  testthat::expect_identical(as.numeric(ev$value), 3)
+  testthat::expect_identical(ls(ev$grad), character(0))
+})
+
+testthat::test_that("objective_eval says why it can't run", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  x1 <- matrix(stats::rnorm(20), 10, 2)
+  x2 <- matrix(stats::rnorm(24), 12, 2) + 1
+  m1 <- Measure(x = x1, adapt = "weights")
+  m2 <- Measure(x = x2)
+
+  # same adapted measure on both sides
+  ot <- OTProblem(m1, m1)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "same adapted measure on both sides")
+
+  # nonlinear
+  ot <- 1 / OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "linear objective")
+
+  # not debiased
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = FALSE)
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "requires debias = TRUE")
+
+  # online costs
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, cost.online = "online")
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "tensorized costs")
+
+  # infinite epsilon
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = Inf, debias = TRUE)
+  ot$.__enclos_env__$private$set_epsilon(Inf)
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "finite epsilon")
+
+  # adapted supports
+  m3 <- Measure(x = x1, adapt = "x")
+  ot <- OTProblem(m3, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE)
+  testthat::expect_error(ot$.__enclos_env__$private$objective_eval(),
+                         "adapt = 'weights'")
+})
+
+testthat::test_that("objective_kkt matches cot_ccp_kkt and sums over measures", {
+  testthat::skip_on_cran()
+  causalOT:::torch_check()
+  set.seed(20261228)
+  w1 <- stats::rexp(10)
+  w2 <- stats::rexp(12)
+  x1 <- matrix(stats::rnorm(20), 10, 2)
+  x2 <- matrix(stats::rnorm(24), 12, 2) + 1
+  m1 <- Measure(x = x1, weights = w1 / sum(w1), adapt = "weights",
+                dtype = torch::torch_float64())
+  m2 <- Measure(x = x2, dtype = torch::torch_float64())
+  add_1 <- rlang::obj_address(m1)
+
+  ot <- OTProblem(m1, m2)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  kkt <- priv$objective_kkt(ev)
+  old <- causalOT:::cot_ccp_kkt(priv$ot_objects[[ls(priv$ot_objects)]])
+  testthat::expect_named(old, c("kkt_constant", "kkt_max_deviation", "fw_gap"))
+  testthat::expect_identical(kkt$fw_gap, old$fw_gap)
+  testthat::expect_identical(kkt$per_measure[[add_1]], old)
+  testthat::expect_identical(kkt$value, ev$value)
+  testthat::expect_true(kkt$fw_gap > 0)
+
+  # evaluates the objective if not given
+  kkt2 <- priv$objective_kkt()
+  testthat::expect_equal(kkt2$fw_gap, kkt$fw_gap, tolerance = 1e-10)
+
+  # two adapted measures
+  m3 <- Measure(x = x2, weights = w2 / sum(w2), adapt = "weights",
+                dtype = torch::torch_float64())
+  add_3 <- rlang::obj_address(m3)
+  ot <- OTProblem(m1, m3)
+  ot$setup_arguments(epsilon = 1, debias = TRUE, ot_niter = 5000, ot_tol = 1e-12)
+  priv <- ot$.__enclos_env__$private
+  priv$set_epsilon(1)
+  ev <- priv$objective_eval()
+  kkt <- priv$objective_kkt(ev)
+  testthat::expect_named(kkt$per_measure, c(add_1, add_3))
+  g1 <- as.numeric(ev$grad[[add_1]])
+  g3 <- as.numeric(ev$grad[[add_3]])
+  gap_1 <- sum(as.numeric(m1$weights) * g1) - min(g1)
+  gap_3 <- sum(as.numeric(m3$weights) * g3) - min(g3)
+  testthat::expect_equal(kkt$per_measure[[add_1]]$fw_gap, gap_1, tolerance = 1e-10)
+  testthat::expect_equal(kkt$per_measure[[add_3]]$fw_gap, gap_3, tolerance = 1e-10)
+  testthat::expect_equal(kkt$fw_gap, gap_1 + gap_3, tolerance = 1e-10)
+})
